@@ -26,10 +26,88 @@ jobs:
       - name: Generate Android Folder
         run: flutter create --platforms=android --org com.uniqueagency --project-name app .
 
+      - name: Configure Firebase
+        run: |
+          if [ ! -f google-services.json ]; then
+            echo "ERROR: google-services.json missing from repository root"
+            exit 1
+          fi
+
+          mkdir -p android/app
+          cp google-services.json android/app/google-services.json
+
+          python3 - <<'PY'
+          import pathlib, re, json
+
+          config = json.load(open("google-services.json"))
+          packages = [
+              c.get("client_info", {}).get(
+                  "android_client_info", {}
+              ).get("package_name")
+              for c in config.get("client", [])
+          ]
+
+          if "com.uniqueagency.app" not in packages:
+              raise SystemExit(
+                  "Firebase package name must be com.uniqueagency.app"
+              )
+
+          settings = next(
+              (p for p in [
+                  pathlib.Path("android/settings.gradle.kts"),
+                  pathlib.Path("android/settings.gradle")
+              ] if p.exists()), None
+          )
+
+          app = next(
+              (p for p in [
+                  pathlib.Path("android/app/build.gradle.kts"),
+                  pathlib.Path("android/app/build.gradle")
+              ] if p.exists()), None
+          )
+
+          if not settings or not app:
+              raise SystemExit("Android Gradle files missing")
+
+          def add_plugin(path, line):
+              content = path.read_text()
+              if "com.google.gms.google-services" in content:
+                  return
+              match = re.search(r'plugins\s*\{', content)
+              if not match:
+                  raise SystemExit(f"Plugins block missing: {path}")
+              content = (
+                  content[:match.end()] + "\n    " + line
+                  + content[match.end():]
+              )
+              path.write_text(content)
+
+          if settings.suffix == ".kts":
+              add_plugin(
+                  settings,
+                  'id("com.google.gms.google-services") version "4.4.2" apply false'
+              )
+              add_plugin(
+                  app,
+                  'id("com.google.gms.google-services")'
+              )
+          else:
+              add_plugin(
+                  settings,
+                  'id "com.google.gms.google-services" version "4.4.2" apply false'
+              )
+              add_plugin(
+                  app,
+                  'id "com.google.gms.google-services"'
+              )
+
+          print("Firebase configuration completed")
+          PY
+
       - name: Get Dependencies
         run: flutter pub get
 
-      - name: Build APK
+      - name: Build Release APK
         run: flutter build apk --release
 
       - name: Upload APK
@@ -37,4 +115,5 @@ jobs:
         with:
           name: unique-agency-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
           
