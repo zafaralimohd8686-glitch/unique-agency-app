@@ -1,23 +1,114 @@
-name: unique_agency
-description: Unique Agency FMCG Management App
-publish_to: 'none'
-version: 1.0.0+1
 
-environment:
-  sdk: '>=3.3.0 <4.0.0'
+name: Build Unique Agency APK
 
-dependencies:
-  flutter:
-    sdk: flutter
-  cupertino_icons: ^1.0.8
-  firebase_core: ^3.15.2
-  firebase_auth: ^5.7.0
-  cloud_firestore: ^5.6.12
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
 
-dev_dependencies:
-  flutter_test:
-    sdk: flutter
-  flutter_lints: ^5.0.0
+jobs:
+  build:
+    runs-on: ubuntu-latest
 
-flutter:
-  uses-material-design: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Create Android project
+        run: flutter create --platforms=android --org com.uniqueagency --project-name app .
+
+      - name: Configure Firebase Android
+        run: |
+          python3 - <<'PY'
+          import json
+          import re
+          import shutil
+          from pathlib import Path
+
+          source = Path("google-services.json")
+          if not source.exists():
+              raise SystemExit("ERROR: google-services.json is missing from repository root.")
+
+          config = json.loads(source.read_text())
+          clients = config.get("client", [])
+          packages = [
+              c.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              for c in clients
+          ]
+
+          if "com.uniqueagency.app" not in packages:
+              raise SystemExit(
+                  "ERROR: Firebase JSON does not contain package com.uniqueagency.app. "
+                  "Please check the Android app package in Firebase Console."
+              )
+
+          app_dir = Path("android/app")
+          app_dir.mkdir(parents=True, exist_ok=True)
+          shutil.copy2(source, app_dir / "google-services.json")
+
+          settings = next(
+              (p for p in [Path("android/settings.gradle.kts"),
+                           Path("android/settings.gradle")] if p.exists()),
+              None
+          )
+          app_gradle = next(
+              (p for p in [Path("android/app/build.gradle.kts"),
+                           Path("android/app/build.gradle")] if p.exists()),
+              None
+          )
+
+          if settings is None or app_gradle is None:
+              raise SystemExit("ERROR: Android Gradle files were not generated.")
+
+          def add_plugin(path, line):
+              content = path.read_text()
+              if "com.google.gms.google-services" in content:
+                  print(f"Plugin already present: {path}")
+                  return
+              match = re.search(r"plugins\s*\{", content)
+              if not match:
+                  raise SystemExit(f"ERROR: plugins block not found in {path}")
+              content = (
+                  content[:match.end()] + "\n    " + line +
+                  content[match.end():]
+              )
+              path.write_text(content)
+              print(f"Added Firebase plugin: {path}")
+
+          add_plugin(
+              settings,
+              'id("com.google.gms.google-services") version "4.6.0" apply false'
+          )
+          add_plugin(
+              app_gradle,
+              'id("com.google.gms.google-services")'
+          )
+
+          print("Firebase Android configuration completed.")
+          PY
+
+      - name: Install Flutter packages
+        run: flutter pub get
+
+      - name: Build Release APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: unique-agency-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
