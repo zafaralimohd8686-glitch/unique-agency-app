@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "73341303794",
+    "project_id": "unique-agency-e3877",
+    "storage_bucket": "unique-agency-e3877.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:73341303794:android:b46b1af5a9484f8c7c496b",
+        "android_client_info": {
+          "package_name": "com.uniqueagency.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD0FLmSr6HaJpsm0lJKpb6h6Mbduuv2T04"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
