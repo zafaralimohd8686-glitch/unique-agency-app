@@ -7,6 +7,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,13 +30,10 @@ jobs:
           channel: stable
           cache: true
 
-      
       - name: Generate Android Project
         run: flutter create --platforms=android --org com.uniqueagency --project-name unique_agency .
 
-
-
-      - name: Setup Firebase
+      - name: Configure Firebase
         run: |
           python3 - <<'PY'
           import json
@@ -44,13 +44,13 @@ jobs:
           source = Path("google-services.json")
 
           if not source.exists():
-              raise SystemExit("ERROR: google-services.json not found in repository root")
+              raise SystemExit("ERROR: google-services.json not found")
 
           data = json.loads(source.read_text())
 
           packages = [
-              item.get("client_info", {}).get("android_client_info", {}).get("package_name")
-              for item in data.get("client", [])
+              client.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              for client in data.get("client", [])
           ]
 
           if "com.uniqueagency.app" not in packages:
@@ -73,42 +73,44 @@ jobs:
               ] if p.exists()), None
           )
 
-          if not settings or not app_gradle:
+          if settings is None or app_gradle is None:
               raise SystemExit("ERROR: Android Gradle files not found")
 
           def add_plugin(path, plugin_line):
               content = path.read_text()
 
               if "com.google.gms.google-services" in content:
+                  print("Plugin already present:", path)
                   return
 
               match = re.search(r"plugins\s*\{", content)
 
               if not match:
-                  raise SystemExit(f"ERROR: plugins block missing in {path}")
+                  raise SystemExit("ERROR: plugins block missing in " + str(path))
 
               content = (
-                  content[:match.end()] +
-                  "\n    " + plugin_line +
-                  content[match.end():]
+                  content[:match.end()]
+                  + "\n    "
+                  + plugin_line
+                  + content[match.end():]
               )
 
               path.write_text(content)
 
-          add_plugin(
-              settings,
-              'id("com.google.gms.google-services") version "4.4.2" apply false'
-          )
+          if settings.suffix == ".kts":
+              settings_plugin = 'id("com.google.gms.google-services") version "4.4.2" apply false'
+              app_plugin = 'id("com.google.gms.google-services")'
+          else:
+              settings_plugin = "id 'com.google.gms.google-services' version '4.4.2' apply false"
+              app_plugin = "id 'com.google.gms.google-services'"
 
-          add_plugin(
-              app_gradle,
-              'id("com.google.gms.google-services")'
-          )
+          add_plugin(settings, settings_plugin)
+          add_plugin(app_gradle, app_plugin)
 
-          print("Firebase Android setup completed successfully.")
+          print("Firebase configuration completed successfully.")
           PY
 
-      - name: Install Dependencies
+      - name: Install Flutter Dependencies
         run: flutter pub get
 
       - name: Build Release APK
