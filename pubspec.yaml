@@ -1,129 +1,29 @@
 
-name: Unique Agency Android APK
+name: unique_agency
+description: Unique Agency FMCG Distribution App
+publish_to: 'none'
 
-on:
-  workflow_dispatch:
-  push:
-    branches:
-      - main
+version: 1.0.0+1
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
+environment:
+  sdk: '>=3.3.0 <4.0.0'
 
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+dependencies:
+  flutter:
+    sdk: flutter
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+  cupertino_icons: ^1.0.8
 
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
+  firebase_core: ^3.15.2
+  firebase_auth: ^5.7.0
+  cloud_firestore: ^5.6.12
 
-      - name: Generate Android Project
-        run: flutter create --platforms=android --org com.uniqueagency --project-name app .
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
 
-      - name: Configure Firebase
-        run: |
-          python3 - <<'PY'
-          import json
-          import re
-          import shutil
-          from pathlib import Path
+  flutter_lints: ^4.0.0
 
-          config_file = Path("google-services.json")
-
-          if not config_file.exists():
-              raise SystemExit("ERROR: google-services.json not found in repository root")
-
-          data = json.loads(config_file.read_text())
-
-          package_names = [
-              client.get("client_info", {}).get("android_client_info", {}).get("package_name")
-              for client in data.get("client", [])
-          ]
-
-          if "com.uniqueagency.app" not in package_names:
-              raise SystemExit(
-                  "ERROR: Firebase package name must be com.uniqueagency.app. "
-                  "Check your Firebase Android app configuration."
-              )
-
-          Path("android/app").mkdir(parents=True, exist_ok=True)
-          shutil.copy2(config_file, "android/app/google-services.json")
-
-          settings_file = next(
-              (p for p in [
-                  Path("android/settings.gradle.kts"),
-                  Path("android/settings.gradle")
-              ] if p.exists()),
-              None
-          )
-
-          app_file = next(
-              (p for p in [
-                  Path("android/app/build.gradle.kts"),
-                  Path("android/app/build.gradle")
-              ] if p.exists()),
-              None
-          )
-
-          if settings_file is None or app_file is None:
-              raise SystemExit("ERROR: Android Gradle files not found")
-
-          kotlin_dsl = settings_file.suffix == ".kts"
-
-          if kotlin_dsl:
-              settings_plugin = 'id("com.google.gms.google-services") version "4.4.2" apply false'
-              app_plugin = 'id("com.google.gms.google-services")'
-          else:
-              settings_plugin = "id 'com.google.gms.google-services' version '4.4.2' apply false"
-              app_plugin = "id 'com.google.gms.google-services'"
-
-          def add_plugin(file_path, plugin_line):
-              content = file_path.read_text()
-
-              if "com.google.gms.google-services" in content:
-                  print(f"Firebase plugin already exists in {file_path}")
-                  return
-
-              match = re.search(r"plugins\s*\{", content)
-
-              if not match:
-                  raise SystemExit(f"ERROR: plugins block not found in {file_path}")
-
-              content = (
-                  content[:match.end()]
-                  + "\n    "
-                  + plugin_line
-                  + content[match.end():]
-              )
-
-              file_path.write_text(content)
-              print(f"Firebase plugin added to {file_path}")
-
-          add_plugin(settings_file, settings_plugin)
-          add_plugin(app_file, app_plugin)
-
-          print("Firebase configuration completed successfully.")
-          PY
-
-      - name: Install Flutter Dependencies
-        run: flutter pub get
-
-      - name: Build Release APK
-        run: flutter build apk --release
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: unique-agency-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
+flutter:
+  uses-material-design: true
+  
