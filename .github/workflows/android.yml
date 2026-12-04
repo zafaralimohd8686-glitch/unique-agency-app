@@ -28,7 +28,10 @@ jobs:
           cache: true
 
       - name: Generate Android Project
-        run: flutter create --platforms=android --org com.uniqueagency --project-name app .
+        
+      - name: Generate Android Project
+        run: flutter create --platforms=android --org com.uniqueagency --project-name unique_agency .
+
 
       - name: Setup Firebase
         run: |
