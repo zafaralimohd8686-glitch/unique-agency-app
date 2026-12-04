@@ -30,7 +30,9 @@ jobs:
       - name: Generate Android Project
         
       - name: Generate Android Project
+      - name: Generate Android Project
         run: flutter create --platforms=android --org com.uniqueagency --project-name unique_agency .
+
 
 
       - name: Setup Firebase
