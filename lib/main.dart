@@ -767,6 +767,22 @@ class ProductFormDialog extends StatefulWidget {
   State<ProductFormDialog> createState() => _ProductFormDialogState();
 }
 
+class ProductFormDialog extends StatefulWidget {
+  final List<QueryDocumentSnapshot<Map<String, dynamic>>> brands;
+  final String? productId;
+  final Map<String, dynamic>? oldData;
+
+  const ProductFormDialog({
+    super.key,
+    required this.brands,
+    this.productId,
+    this.oldData,
+  });
+
+  @override
+  State<ProductFormDialog> createState() =>
+      _ProductFormDialogState();
+}
 class _ProductFormDialogState extends State<ProductFormDialog> {
   final nameController = TextEditingController();
   final mrpController = TextEditingController();
@@ -780,7 +796,8 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
   double get wholesale =>
       double.tryParse(wholesaleController.text) ?? 0;
   double get margin => mrp - wholesale;
-  double get marginPercent => mrp > 0 ? (margin / mrp) * 100 : 0;
+  double get marginPercent =>
+      mrp > 0 ? (margin / mrp) * 100 : 0;
 
   @override
   void initState() {
@@ -791,7 +808,8 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
     if (data != null) {
       nameController.text = data['name'] ?? '';
       mrpController.text = '${data['mrp'] ?? ''}';
-      wholesaleController.text = '${data['wholesalePrice'] ?? ''}';
+      wholesaleController.text =
+          '${data['wholesalePrice'] ?? ''}';
       descriptionController.text = data['description'] ?? '';
       selectedBrandId = data['brandId'];
     } else if (widget.brands.isNotEmpty) {
@@ -802,10 +820,14 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
   Future<void> saveProduct() async {
     final name = nameController.text.trim();
 
-    if (name.isEmpty || selectedBrandId == null || mrp <= 0 ||
+    if (name.isEmpty ||
+        selectedBrandId == null ||
+        mrp <= 0 ||
         wholesale < 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter valid product details.')),
+        const SnackBar(
+          content: Text('Please enter valid product details.'),
+        ),
       );
       return;
     }
@@ -813,7 +835,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
     if (wholesale > mrp) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Wholesale price cannot be greater than MRP.'),
+          content: Text('Wholesale price cannot exceed MRP.'),
         ),
       );
       return;
@@ -833,7 +855,8 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
         'mrp': mrp,
         'wholesalePrice': wholesale,
         'margin': margin,
-        'marginPercent': double.parse(marginPercent.toStringAsFixed(2)),
+        'marginPercent':
+            double.parse(marginPercent.toStringAsFixed(2)),
         'description': descriptionController.text.trim(),
         'updatedAt': FieldValue.serverTimestamp(),
       };
@@ -888,4 +911,94 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                 decoration: const InputDecoration(
                   labelText: 'Product Name',
                   border: OutlineInputBorder(),
-                
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: selectedBrandId,
+                decoration: const InputDecoration(
+                  labelText: 'Company / Brand',
+                  border: OutlineInputBorder(),
+                ),
+                items: widget.brands.map((brand) {
+                  return DropdownMenuItem<String>(
+                    value: brand.id,
+                    child: Text(brand.data()['name'] ?? ''),
+                  );
+                }).toList(),
+                onChanged: (value) {
+                  setState(() => selectedBrandId = value);
+                },
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: mrpController,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  labelText: 'MRP (₹)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: wholesaleController,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  labelText: 'Wholesale Price (₹)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                color: Colors.blue.shade50,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    children: [
+                      Text(
+                        'Product Margin: ₹${margin.toStringAsFixed(2)}',
+                      ),
+                      Text(
+                        'Margin Percentage: '
+                        '${marginPercent.toStringAsFixed(2)}%',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: descriptionController,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Product Introduction / Description',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: saving ? null : saveProduct,
+          child: saving
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Save Product'),
+        ),
+      ],
+    );
+  }
+}
