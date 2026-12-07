@@ -1,8 +1,13 @@
 
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:http/http.dart' as http;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -57,6 +62,8 @@ class LoadingScreen extends StatelessWidget {
     );
   }
 }
+
+// LOGIN SCREEN
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -214,6 +221,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
+// ADMIN DASHBOARD
 
 class RoleDashboard extends StatelessWidget {
   const RoleDashboard({super.key});
@@ -628,6 +636,31 @@ class ProductScreen extends StatelessWidget {
     }
   }
 
+  Widget productImage(String? imageUrl) {
+    if (imageUrl == null || imageUrl.isEmpty) {
+      return const CircleAvatar(
+        child: Icon(Icons.inventory_2),
+      );
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: Image.network(
+        imageUrl,
+        width: 60,
+        height: 60,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) {
+          return const SizedBox(
+            width: 60,
+            height: 60,
+            child: Icon(Icons.broken_image),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -667,323 +700,4 @@ class ProductScreen extends StatelessWidget {
               final products = productSnapshot.data!.docs;
 
               if (products.isEmpty) {
-                return const Center(
-                  child: Text('No products added yet. Tap + to add.'),
-                );
-              }
-
-              return ListView.builder(
-                padding: const EdgeInsets.all(12),
-                itemCount: products.length,
-                itemBuilder: (context, index) {
-                  final product = products[index];
-                  final data = product.data();
-
-                  return Card(
-                    child: ListTile(
-                      isThreeLine: true,
-                      leading: const Icon(
-                        Icons.inventory_2,
-                        color: Colors.blue,
-                      ),
-                      title: Text(data['name'] ?? ''),
-                      subtitle: Text(
-                        'Brand: ${data['brandName'] ?? ''}\n'
-                        'MRP: ₹${data['mrp']} | Wholesale: ₹${data['wholesalePrice']}\n'
-                        'Margin: ₹${data['margin']} (${data['marginPercent']}%)',
-                      ),
-                      trailing: PopupMenuButton<String>(
-                        onSelected: (value) {
-                          if (value == 'edit') {
-                            openProductDialog(
-                              context,
-                              brands,
-                              productId: product.id,
-                              oldData: data,
-                            );
-                          } else if (value == 'delete') {
-                            deleteProduct(context, product.id);
-                          }
-                        },
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(
-                            value: 'edit',
-                            child: Text('Edit'),
-                          ),
-                          PopupMenuItem(
-                            value: 'delete',
-                            child: Text('Delete'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              );
-            },
-          );
-        },
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          final brandSnapshot = await FirebaseFirestore.instance
-              .collection('brands')
-              .orderBy('name')
-              .get();
-
-          if (!context.mounted) return;
-
-          if (brandSnapshot.docs.isEmpty) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Please add a brand first.'),
-              ),
-            );
-            return;
-          }
-
-          openProductDialog(context, brandSnapshot.docs);
-        },
-        icon: const Icon(Icons.add),
-        label: const Text('Add Product'),
-      ),
-    );
-  }
-}
-
-
-class ProductFormDialog extends StatefulWidget {
-  final List<QueryDocumentSnapshot<Map<String, dynamic>>> brands;
-  final String? productId;
-  final Map<String, dynamic>? oldData;
-
-  const ProductFormDialog({
-    super.key,
-    required this.brands,
-    this.productId,
-    this.oldData,
-  });
-
-  @override
-  State<ProductFormDialog> createState() =>
-      _ProductFormDialogState();
-}
-class _ProductFormDialogState extends State<ProductFormDialog> {
-  final nameController = TextEditingController();
-  final mrpController = TextEditingController();
-  final wholesaleController = TextEditingController();
-  final descriptionController = TextEditingController();
-
-  String? selectedBrandId;
-  bool saving = false;
-
-  double get mrp => double.tryParse(mrpController.text) ?? 0;
-  double get wholesale =>
-      double.tryParse(wholesaleController.text) ?? 0;
-  double get margin => mrp - wholesale;
-  double get marginPercent =>
-      mrp > 0 ? (margin / mrp) * 100 : 0;
-
-  @override
-  void initState() {
-    super.initState();
-
-    final data = widget.oldData;
-
-    if (data != null) {
-      nameController.text = data['name'] ?? '';
-      mrpController.text = '${data['mrp'] ?? ''}';
-      wholesaleController.text =
-          '${data['wholesalePrice'] ?? ''}';
-      descriptionController.text = data['description'] ?? '';
-      selectedBrandId = data['brandId'];
-    } else if (widget.brands.isNotEmpty) {
-      selectedBrandId = widget.brands.first.id;
-    }
-  }
-
-  Future<void> saveProduct() async {
-    final name = nameController.text.trim();
-
-    if (name.isEmpty ||
-        selectedBrandId == null ||
-        mrp <= 0 ||
-        wholesale < 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter valid product details.'),
-        ),
-      );
-      return;
-    }
-
-    if (wholesale > mrp) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Wholesale price cannot exceed MRP.'),
-        ),
-      );
-      return;
-    }
-
-    setState(() => saving = true);
-
-    try {
-      final brand = widget.brands.firstWhere(
-        (item) => item.id == selectedBrandId,
-      );
-
-      final productData = {
-        'name': name,
-        'brandId': brand.id,
-        'brandName': brand.data()['name'],
-        'mrp': mrp,
-        'wholesalePrice': wholesale,
-        'margin': margin,
-        'marginPercent':
-            double.parse(marginPercent.toStringAsFixed(2)),
-        'description': descriptionController.text.trim(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      };
-
-      final collection =
-          FirebaseFirestore.instance.collection('products');
-
-      if (widget.productId == null) {
-        await collection.add({
-          ...productData,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-      } else {
-        await collection.doc(widget.productId).update(productData);
-      }
-
-      if (mounted) Navigator.pop(context);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Save failed: $e')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
-  }
-
-  @override
-  void dispose() {
-    nameController.dispose();
-    mrpController.dispose();
-    wholesaleController.dispose();
-    descriptionController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(
-        widget.productId == null ? 'Add Product' : 'Edit Product',
-      ),
-      content: SizedBox(
-        width: 400,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                decoration: const InputDecoration(
-                  labelText: 'Product Name',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                value: selectedBrandId,
-                decoration: const InputDecoration(
-                  labelText: 'Company / Brand',
-                  border: OutlineInputBorder(),
-                ),
-                items: widget.brands.map((brand) {
-                  return DropdownMenuItem<String>(
-                    value: brand.id,
-                    child: Text(brand.data()['name'] ?? ''),
-                  );
-                }).toList(),
-                onChanged: (value) {
-                  setState(() => selectedBrandId = value);
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: mrpController,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(
-                  labelText: 'MRP (₹)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: wholesaleController,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(
-                  labelText: 'Wholesale Price (₹)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Card(
-                color: Colors.blue.shade50,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    children: [
-                      Text(
-                        'Product Margin: ₹${margin.toStringAsFixed(2)}',
-                      ),
-                      Text(
-                        'Margin Percentage: '
-                        '${marginPercent.toStringAsFixed(2)}%',
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: descriptionController,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Product Introduction / Description',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: saving ? null : () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        ElevatedButton(
-          onPressed: saving ? null : saveProduct,
-          child: saving
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Save Product'),
-        ),
-      ],
-    );
-  }
-}
+     
