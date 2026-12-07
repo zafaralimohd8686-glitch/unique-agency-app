@@ -751,21 +751,6 @@ class ProductScreen extends StatelessWidget {
   }
 }
 
-class ProductFormDialog extends StatefulWidget {
-  final List<QueryDocumentSnapshot<Map<String, dynamic>>> brands;
-  final String? productId;
-  final Map<String, dynamic>? oldData;
-
-  const ProductFormDialog({
-    super.key,
-    required this.brands,
-    this.productId,
-    this.oldData,
-  });
-
-  @override
-  State<ProductFormDialog> createState() => _ProductFormDialogState();
-}
 
 class ProductFormDialog extends StatefulWidget {
   final List<QueryDocumentSnapshot<Map<String, dynamic>>> brands;
