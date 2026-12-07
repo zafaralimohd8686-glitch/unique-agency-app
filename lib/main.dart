@@ -218,9 +218,126 @@ class _LoginScreenState extends State<LoginScreen> {
 class RoleDashboard extends StatelessWidget {
   const RoleDashboard({super.key});
 
-  void showComingSoon(BuildContext context, String name) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$name module coming soon')),
+  @override
+  Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) return const LoginScreen();
+
+    return FutureBuilder<DocumentSnapshot>(
+      future: FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const LoadingScreen();
+        }
+
+        if (snapshot.hasError ||
+            !snapshot.hasData ||
+            !snapshot.data!.exists) {
+          return const Scaffold(
+            body: Center(child: Text('Account details not found')),
+          );
+        }
+
+        final data = snapshot.data!.data() as Map<String, dynamic>;
+
+        if (data['active'] != true || data['role'] != 'admin') {
+          return const Scaffold(
+            body: Center(child: Text('Admin access required')),
+          );
+        }
+
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('UNIQUE AGENCY ADMIN'),
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.logout),
+                onPressed: () async {
+                  await FirebaseAuth.instance.signOut();
+                },
+              ),
+            ],
+          ),
+          body: Column(
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(20),
+                color: Colors.blue.shade50,
+                child: const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Welcome, Admin!',
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    SizedBox(height: 5),
+                    Text('Unique Agency FMCG Distribution'),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: GridView.count(
+                  padding: const EdgeInsets.all(12),
+                  crossAxisCount: 2,
+                  childAspectRatio: 1.15,
+                  children: [
+                    dashboardCard(
+                      context,
+                      Icons.inventory_2,
+                      'Products',
+                      const ProductScreen(),
+                    ),
+                    dashboardCard(
+                      context,
+                      Icons.business,
+                      'Brand Management',
+                      const BrandScreen(),
+                    ),
+                    dashboardCard(
+                      context,
+                      Icons.warehouse,
+                      'Stock Management',
+                      null,
+                    ),
+                    dashboardCard(
+                      context,
+                      Icons.store,
+                      'Retailers',
+                      null,
+                    ),
+                    dashboardCard(
+                      context,
+                      Icons.shopping_cart,
+                      'Orders',
+                      null,
+                    ),
+                    dashboardCard(
+                      context,
+                      Icons.people,
+                      'Staff Management',
+                      null,
+                    ),
+                    dashboardCard(
+                      context,
+                      Icons.bar_chart,
+                      'Reports',
+                      null,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -228,11 +345,23 @@ class RoleDashboard extends StatelessWidget {
     BuildContext context,
     IconData icon,
     String title,
+    Widget? page,
   ) {
     return Card(
       elevation: 3,
       child: InkWell(
-        onTap: () => showComingSoon(context, title),
+        onTap: () {
+          if (page == null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('$title module coming soon')),
+            );
+          } else {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => page),
+            );
+          }
+        },
         child: Padding(
           padding: const EdgeInsets.all(18),
           child: Column(
@@ -254,70 +383,509 @@ class RoleDashboard extends StatelessWidget {
       ),
     );
   }
+}
 
-  @override
-  Widget build(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
+// BRAND MANAGEMENT
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('UNIQUE AGENCY ADMIN'),
+class BrandScreen extends StatelessWidget {
+  const BrandScreen({super.key});
+
+  Future<void> openBrandDialog(
+    BuildContext context, {
+    String? id,
+    String? oldName,
+  }) async {
+    final controller = TextEditingController(text: oldName ?? '');
+
+    await showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(id == null ? 'Add New Brand' : 'Edit Brand'),
+        content: TextField(
+          controller: controller,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Company / Brand Name',
+            border: OutlineInputBorder(),
+          ),
+        ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.logout),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
             onPressed: () async {
-              await FirebaseAuth.instance.signOut();
+              final name = controller.text.trim();
+
+              if (name.isEmpty) return;
+
+              final collection =
+                  FirebaseFirestore.instance.collection('brands');
+
+              if (id == null) {
+                await collection.add({
+                  'name': name,
+                  'createdAt': FieldValue.serverTimestamp(),
+                });
+              } else {
+                await collection.doc(id).update({
+                  'name': name,
+                  'updatedAt': FieldValue.serverTimestamp(),
+                });
+              }
+
+              if (dialogContext.mounted) {
+                Navigator.pop(dialogContext);
+              }
             },
+            child: const Text('Save'),
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            color: Colors.blue.shade50,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Welcome, Admin!',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text('UID: ${user?.uid ?? ""}'),
-                const SizedBox(height: 5),
-                const Text('Unique Agency FMCG Distribution'),
-              ],
-            ),
+    );
+
+    controller.dispose();
+  }
+
+  Future<void> deleteBrand(
+    BuildContext context,
+    String id,
+  ) async {
+    final products = await FirebaseFirestore.instance
+        .collection('products')
+        .where('brandId', isEqualTo: id)
+        .limit(1)
+        .get();
+
+    if (products.docs.isNotEmpty) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('This brand has products. Delete those products first.'),
+        ),
+      );
+      return;
+    }
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete Brand?'),
+        content: const Text('Are you sure you want to delete this brand?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
           ),
-          Expanded(
-            child: GridView.count(
-              padding: const EdgeInsets.all(12),
-              crossAxisCount: 2,
-              childAspectRatio: 1.15,
-              children: [
-                dashboardCard(
-                  context, Icons.inventory_2, 'Products'),
-                dashboardCard(
-                  context, Icons.warehouse, 'Stock Management'),
-                dashboardCard(
-                  context, Icons.store, 'Retailers'),
-                dashboardCard(
-                  context, Icons.shopping_cart, 'Orders'),
-                dashboardCard(
-                  context, Icons.people, 'Staff Management'),
-                dashboardCard(
-                  context, Icons.bar_chart, 'Reports'),
-              ],
-            ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
           ),
         ],
+      ),
+    );
+
+    if (confirm == true) {
+      await FirebaseFirestore.instance
+          .collection('brands')
+          .doc(id)
+          .delete();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Brand Management'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.add),
+            tooltip: 'Add Brand',
+            onPressed: () => openBrandDialog(context),
+          ),
+        ],
+      ),
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('brands')
+            .orderBy('name')
+            .snapshots(),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(child: Text('Error: ${snapshot.error}'));
+          }
+
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          final brands = snapshot.data!.docs;
+
+          if (brands.isEmpty) {
+            return const Center(
+              child: Text('No brands added yet. Tap + to add a brand.'),
+            );
+          }
+
+          return ListView.builder(
+            padding: const EdgeInsets.all(12),
+            itemCount: brands.length,
+            itemBuilder: (context, index) {
+              final brand = brands[index];
+              final name = brand.data()['name'] ?? '';
+
+              return Card(
+                child: ListTile(
+                  leading: const Icon(Icons.business, color: Colors.blue),
+                  title: Text(name.toString()),
+                  trailing: PopupMenuButton<String>(
+                    onSelected: (value) {
+                      if (value == 'edit') {
+                        openBrandDialog(
+                          context,
+                          id: brand.id,
+                          oldName: name.toString(),
+                        );
+                      } else if (value == 'delete') {
+                        deleteBrand(context, brand.id);
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'edit',
+                        child: Text('Edit'),
+                      ),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Delete'),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => openBrandDialog(context),
+        child: const Icon(Icons.add),
       ),
     );
   }
 }
 
+// PRODUCT MANAGEMENT
+
+class ProductScreen extends StatelessWidget {
+  const ProductScreen({super.key});
+
+  Future<void> openProductDialog(
+    BuildContext context,
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> brands, {
+    String? productId,
+    Map<String, dynamic>? oldData,
+  }) async {
+    await showDialog(
+      context: context,
+      builder: (_) => ProductFormDialog(
+        brands: brands,
+        productId: productId,
+        oldData: oldData,
+      ),
+    );
+  }
+
+  Future<void> deleteProduct(
+    BuildContext context,
+    String id,
+  ) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete Product?'),
+        content: const Text('Are you sure you want to delete this product?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      await FirebaseFirestore.instance
+          .collection('products')
+          .doc(id)
+          .delete();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Product Management')),
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('brands')
+            .orderBy('name')
+            .snapshots(),
+        builder: (context, brandSnapshot) {
+          if (brandSnapshot.hasError) {
+            return Center(child: Text('Error: ${brandSnapshot.error}'));
+          }
+
+          if (!brandSnapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          final brands = brandSnapshot.data!.docs;
+
+          return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: FirebaseFirestore.instance
+                .collection('products')
+                .orderBy('name')
+                .snapshots(),
+            builder: (context, productSnapshot) {
+              if (productSnapshot.hasError) {
+                return Center(
+                  child: Text('Error: ${productSnapshot.error}'),
+                );
+              }
+
+              if (!productSnapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+
+              final products = productSnapshot.data!.docs;
+
+              if (products.isEmpty) {
+                return const Center(
+                  child: Text('No products added yet. Tap + to add.'),
+                );
+              }
+
+              return ListView.builder(
+                padding: const EdgeInsets.all(12),
+                itemCount: products.length,
+                itemBuilder: (context, index) {
+                  final product = products[index];
+                  final data = product.data();
+
+                  return Card(
+                    child: ListTile(
+                      isThreeLine: true,
+                      leading: const Icon(
+                        Icons.inventory_2,
+                        color: Colors.blue,
+                      ),
+                      title: Text(data['name'] ?? ''),
+                      subtitle: Text(
+                        'Brand: ${data['brandName'] ?? ''}\n'
+                        'MRP: ₹${data['mrp']} | Wholesale: ₹${data['wholesalePrice']}\n'
+                        'Margin: ₹${data['margin']} (${data['marginPercent']}%)',
+                      ),
+                      trailing: PopupMenuButton<String>(
+                        onSelected: (value) {
+                          if (value == 'edit') {
+                            openProductDialog(
+                              context,
+                              brands,
+                              productId: product.id,
+                              oldData: data,
+                            );
+                          } else if (value == 'delete') {
+                            deleteProduct(context, product.id);
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                            value: 'edit',
+                            child: Text('Edit'),
+                          ),
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: Text('Delete'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          );
+        },
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () async {
+          final brandSnapshot = await FirebaseFirestore.instance
+              .collection('brands')
+              .orderBy('name')
+              .get();
+
+          if (!context.mounted) return;
+
+          if (brandSnapshot.docs.isEmpty) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Please add a brand first.'),
+              ),
+            );
+            return;
+          }
+
+          openProductDialog(context, brandSnapshot.docs);
+        },
+        icon: const Icon(Icons.add),
+        label: const Text('Add Product'),
+      ),
+    );
+  }
+}
+
+class ProductFormDialog extends StatefulWidget {
+  final List<QueryDocumentSnapshot<Map<String, dynamic>>> brands;
+  final String? productId;
+  final Map<String, dynamic>? oldData;
+
+  const ProductFormDialog({
+    super.key,
+    required this.brands,
+    this.productId,
+    this.oldData,
+  });
+
+  @override
+  State<ProductFormDialog> createState() => _ProductFormDialogState();
+}
+
+class _ProductFormDialogState extends State<ProductFormDialog> {
+  final nameController = TextEditingController();
+  final mrpController = TextEditingController();
+  final wholesaleController = TextEditingController();
+  final descriptionController = TextEditingController();
+
+  String? selectedBrandId;
+  bool saving = false;
+
+  double get mrp => double.tryParse(mrpController.text) ?? 0;
+  double get wholesale =>
+      double.tryParse(wholesaleController.text) ?? 0;
+  double get margin => mrp - wholesale;
+  double get marginPercent => mrp > 0 ? (margin / mrp) * 100 : 0;
+
+  @override
+  void initState() {
+    super.initState();
+
+    final data = widget.oldData;
+
+    if (data != null) {
+      nameController.text = data['name'] ?? '';
+      mrpController.text = '${data['mrp'] ?? ''}';
+      wholesaleController.text = '${data['wholesalePrice'] ?? ''}';
+      descriptionController.text = data['description'] ?? '';
+      selectedBrandId = data['brandId'];
+    } else if (widget.brands.isNotEmpty) {
+      selectedBrandId = widget.brands.first.id;
+    }
+  }
+
+  Future<void> saveProduct() async {
+    final name = nameController.text.trim();
+
+    if (name.isEmpty || selectedBrandId == null || mrp <= 0 ||
+        wholesale < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter valid product details.')),
+      );
+      return;
+    }
+
+    if (wholesale > mrp) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Wholesale price cannot be greater than MRP.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => saving = true);
+
+    try {
+      final brand = widget.brands.firstWhere(
+        (item) => item.id == selectedBrandId,
+      );
+
+      final productData = {
+        'name': name,
+        'brandId': brand.id,
+        'brandName': brand.data()['name'],
+        'mrp': mrp,
+        'wholesalePrice': wholesale,
+        'margin': margin,
+        'marginPercent': double.parse(marginPercent.toStringAsFixed(2)),
+        'description': descriptionController.text.trim(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+      final collection =
+          FirebaseFirestore.instance.collection('products');
+
+      if (widget.productId == null) {
+        await collection.add({
+          ...productData,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      } else {
+        await collection.doc(widget.productId).update(productData);
+      }
+
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Save failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    mrpController.dispose();
+    wholesaleController.dispose();
+    descriptionController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(
+        widget.productId == null ? 'Add Product' : 'Edit Product',
+      ),
+      content: SizedBox(
+        width: 400,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameController,
+                decoration: const InputDecoration(
+                  labelText: 'Product Name',
+                  border: OutlineInputBorder(),
+                
