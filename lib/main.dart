@@ -214,97 +214,110 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
+
 class RoleDashboard extends StatelessWidget {
   const RoleDashboard({super.key});
+
+  void showComingSoon(BuildContext context, String name) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('$name module coming soon')),
+    );
+  }
+
+  Widget dashboardCard(
+    BuildContext context,
+    IconData icon,
+    String title,
+  ) {
+    return Card(
+      elevation: 3,
+      child: InkWell(
+        onTap: () => showComingSoon(context, title),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 42, color: Colors.blue),
+              const SizedBox(height: 12),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
 
-    if (user == null) {
-      return const LoginScreen();
-    }
-
-    return FutureBuilder<DocumentSnapshot>(
-      future: FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .get(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const LoadingScreen();
-        }
-
-        if (snapshot.hasError) {
-          return Scaffold(
-            body: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text(
-                  'FIRESTORE ERROR\n\n${snapshot.error}\n\nUID: ${user.uid}',
-                  textAlign: TextAlign.center,
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('UNIQUE AGENCY ADMIN'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.logout),
+            onPressed: () async {
+              await FirebaseAuth.instance.signOut();
+            },
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(20),
+            color: Colors.blue.shade50,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Welcome, Admin!',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
-              ),
-            ),
-          );
-        }
-
-        if (!snapshot.hasData || !snapshot.data!.exists) {
-          return Scaffold(
-            body: Center(
-              child: Text(
-                'USER DOCUMENT NOT FOUND\n\nUID: ${user.uid}',
-                textAlign: TextAlign.center,
-              ),
-            ),
-          );
-        }
-
-        final data =
-            snapshot.data!.data() as Map<String, dynamic>;
-
-        final active = data['active'] == true;
-        final role = data['role'] ?? 'unknown';
-
-        if (!active) {
-          return Scaffold(
-            body: Center(
-              child: Text(
-                'ACCOUNT NOT ACTIVE\n\n'
-                'Active: ${data['active']}\n'
-                'UID: ${user.uid}',
-                textAlign: TextAlign.center,
-              ),
-            ),
-          );
-        }
-
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text('UNIQUE AGENCY FMCG'),
-            actions: [
-              IconButton(
-                icon: const Icon(Icons.logout),
-                onPressed: () async {
-                  await FirebaseAuth.instance.signOut();
-                },
-              ),
-            ],
-          ),
-          body: Center(
-            child: Text(
-              'ACCOUNT ACTIVATED SUCCESSFULLY!\n\n'
-              'Role: $role\n'
-              'UID: ${user.uid}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
+                const SizedBox(height: 5),
+                Text('UID: ${user?.uid ?? ""}'),
+                const SizedBox(height: 5),
+                const Text('Unique Agency FMCG Distribution'),
+              ],
             ),
           ),
-        );
-      },
+          Expanded(
+            child: GridView.count(
+              padding: const EdgeInsets.all(12),
+              crossAxisCount: 2,
+              childAspectRatio: 1.15,
+              children: [
+                dashboardCard(
+                  context, Icons.inventory_2, 'Products'),
+                dashboardCard(
+                  context, Icons.warehouse, 'Stock Management'),
+                dashboardCard(
+                  context, Icons.store, 'Retailers'),
+                dashboardCard(
+                  context, Icons.shopping_cart, 'Orders'),
+                dashboardCard(
+                  context, Icons.people, 'Staff Management'),
+                dashboardCard(
+                  context, Icons.bar_chart, 'Reports'),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
+
