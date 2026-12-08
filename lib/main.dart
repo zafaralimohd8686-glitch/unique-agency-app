@@ -265,7 +265,6 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                   ),
                   const Text('FMCG Distribution App'),
                   const SizedBox(height: 28),
-
                   TextField(
                     controller: phoneController,
                     keyboardType: TextInputType.phone,
@@ -275,9 +274,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                       border: OutlineInputBorder(),
                     ),
                   ),
-
                   const SizedBox(height: 15),
-
                   TextField(
                     controller: passwordController,
                     obscureText: hidePassword,
@@ -299,7 +296,6 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                       ),
                     ),
                   ),
-
                   if (errorMessage != null) ...[
                     const SizedBox(height: 12),
                     Text(
@@ -308,9 +304,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                       textAlign: TextAlign.center,
                     ),
                   ],
-
                   const SizedBox(height: 20),
-
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
@@ -458,14 +452,14 @@ class RoleDashboard extends StatelessWidget {
               title: 'Staff Management',
               icon: Icons.badge,
               onTap: () {
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (_) => const StaffManagementScreen(),
-    ),
-  );
-},
-          
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const StaffManagementScreen(),
+                  ),
+                );
+              },
+            ),
             dashboardCard(
               context,
               title: 'Reports',
@@ -1315,9 +1309,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                               ),
                   ),
                 ),
-
                 const SizedBox(height: 8),
-
                 TextButton.icon(
                   onPressed: saving ? null : pickProductImage,
                   icon: const Icon(Icons.photo_library),
@@ -1325,9 +1317,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                     'Select Image from Gallery',
                   ),
                 ),
-
                 const SizedBox(height: 12),
-
                 TextFormField(
                   controller: nameController,
                   decoration: const InputDecoration(
@@ -1342,9 +1332,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                     return null;
                   },
                 ),
-
                 const SizedBox(height: 12),
-
                 DropdownButtonFormField<String>(
                   value: selectedBrandId,
                   isExpanded: true,
@@ -1379,9 +1367,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                           });
                         },
                 ),
-
                 const SizedBox(height: 12),
-
                 TextFormField(
                   controller: mrpController,
                   keyboardType:
@@ -1396,9 +1382,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                   ),
                   validator: validateMrp,
                 ),
-
                 const SizedBox(height: 12),
-
                 DropdownButtonFormField<double>(
                   value: selectedMarginRate,
                   isExpanded: true,
@@ -1424,23 +1408,17 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                           });
                         },
                 ),
-
                 const SizedBox(height: 12),
-
                 readOnlyAmountField(
                   label: 'Dealer Purchasing Price (DP)',
                   amount: roundedDp,
                 ),
-
                 const SizedBox(height: 12),
-
                 readOnlyAmountField(
                   label: 'Distributor Margin Amount',
                   amount: roundedMargin,
                 ),
-
                 const SizedBox(height: 12),
-
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(14),
@@ -1482,9 +1460,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                     ],
                   ),
                 ),
-
                 const SizedBox(height: 12),
-
                 TextFormField(
                   controller: descriptionController,
                   maxLines: 3,
@@ -1493,7 +1469,6 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                     border: OutlineInputBorder(),
                   ),
                 ),
-
                 if (uploading) ...[
                   const SizedBox(height: 15),
                   const LinearProgressIndicator(),
