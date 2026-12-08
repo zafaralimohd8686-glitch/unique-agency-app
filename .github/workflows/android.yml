@@ -33,6 +33,87 @@ jobs:
       - name: Generate Android Project
         run: flutter create --platforms=android --org com.uniqueagency --project-name app .
 
+      - name: Configure Thermal Printer Android
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          gradle_files = [
+              Path("android/app/build.gradle.kts"),
+              Path("android/app/build.gradle")
+          ]
+
+          gradle = next((p for p in gradle_files if p.exists()), None)
+
+          if gradle is None:
+              raise SystemExit("Android app Gradle file not found")
+
+          content = gradle.read_text()
+
+          if gradle.suffix == ".kts":
+              updated, count = re.subn(
+                  r'minSdk\s*=\s*flutter\.minSdkVersion',
+                  'minSdk = 24',
+                  content
+              )
+          else:
+              updated, count = re.subn(
+                  r'minSdkVersion\s+flutter\.minSdkVersion',
+                  'minSdkVersion 24',
+                  content
+              )
+
+          if count == 0:
+              if re.search(r'minSdk\s*=\s*24|minSdkVersion\s+24', content):
+                  print("Minimum SDK already set to 24")
+              else:
+                  raise SystemExit("Could not safely set Minimum SDK to 24")
+          else:
+              gradle.write_text(updated)
+              print("Minimum SDK set to 24")
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          if not manifest.exists():
+              raise SystemExit("AndroidManifest.xml not found")
+
+          xml = manifest.read_text()
+
+          permissions = [
+              '<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />',
+              '<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />',
+              '<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />',
+              '<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />',
+              '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />',
+              '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="28" />'
+          ]
+
+          for permission in permissions:
+              name = re.search(r'android:name="([^"]+)"', permission).group(1)
+              if name not in xml:
+                  xml = re.sub(
+                      r'(<manifest\b[^>]*>)',
+                      r'\1\n    ' + permission,
+                      xml,
+                      count=1
+                  )
+
+          receiver = '''        <receiver
+                  android:name="com.codingdevs.thermal_printer.usb.UsbReceiver"
+                  android:exported="false">
+                  <intent-filter>
+                      <action android:name="android.hardware.usb.action.ACTION_USB_PERMISSION" />
+                      <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+                  </intent-filter>
+              </receiver>'''
+
+          if "com.codingdevs.thermal_printer.usb.UsbReceiver" not in xml:
+              xml = xml.replace("</application>", receiver + "\n    </application>")
+
+          manifest.write_text(xml)
+          print("Bluetooth and USB printer configuration completed")
+          PY
+
       - name: Disable Broken Android Lint Tasks
         run: |
           FILE=$(find android -maxdepth 1 -type f \( -name "build.gradle" -o -name "build.gradle.kts" \) | head -n 1)
