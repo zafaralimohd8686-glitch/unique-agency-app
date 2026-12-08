@@ -26,6 +26,8 @@ dependencies:
   share_plus: ^10.1.4
   url_launcher: ^6.3.1
 
+  thermal_printer_plus: ^1.0.13
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
