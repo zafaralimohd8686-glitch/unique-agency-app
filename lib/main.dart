@@ -437,7 +437,14 @@ class RoleDashboard extends StatelessWidget {
               context,
               title: 'Retailers',
               icon: Icons.people,
-              onTap: () => showComingSoon(context, 'Retailers'),
+              onTap: () {
+  Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => RetailerScreen(),
+    ),
+  );
+},
             ),
             dashboardCard(
               context,
