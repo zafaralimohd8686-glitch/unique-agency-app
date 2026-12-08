@@ -105,6 +105,8 @@ class OrderManagementScreen extends StatelessWidget {
               final status = textValue(data['status'], 'Pending');
               final paymentStatus =
                   textValue(data['paymentStatus'], 'Unpaid');
+              final assignedStaffName =
+                  textValue(data['assignedStaffName'], 'Not Assigned');
 
               final items = data['items'] is List
                   ? data['items'] as List
@@ -288,6 +290,47 @@ class OrderManagementScreen extends StatelessWidget {
 
                       const SizedBox(height: 10),
 
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.blue.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'Delivery Boy: $assignedStaffName',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.blue,
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 8),
+
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            showDialog(
+                              context: context,
+                              builder: (_) => AssignDeliveryBoyDialog(
+                                orderId: doc.id,
+                                orderData: data,
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.delivery_dining),
+                          label: Text(
+                            assignedStaffName == 'Not Assigned'
+                                ? 'Assign Delivery Boy'
+                                : 'Change Delivery Boy',
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 10),
+
                       const Text(
                         'Products',
                         style: TextStyle(fontWeight: FontWeight.bold),
@@ -411,6 +454,180 @@ class OrderManagementScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+// ------------------------------------------------------------
+// ASSIGN DELIVERY BOY DIALOG
+// ------------------------------------------------------------
+
+class AssignDeliveryBoyDialog extends StatefulWidget {
+  final String orderId;
+  final Map<String, dynamic> orderData;
+
+  const AssignDeliveryBoyDialog({
+    super.key,
+    required this.orderId,
+    required this.orderData,
+  });
+
+  @override
+  State<AssignDeliveryBoyDialog> createState() =>
+      _AssignDeliveryBoyDialogState();
+}
+
+class _AssignDeliveryBoyDialogState
+    extends State<AssignDeliveryBoyDialog> {
+  String? selectedStaffId;
+  bool saving = false;
+
+  Future<void> assignStaff(
+    String staffId,
+    String staffName,
+  ) async {
+    setState(() => saving = true);
+
+    try {
+      await db.collection('orders').doc(widget.orderId).update({
+        'assignedStaffId': staffId,
+        'assignedStaffName': staffName,
+        'assignedAt': FieldValue.serverTimestamp(),
+        'deliveryStatus': 'Assigned',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      if (!mounted) return;
+
+      Navigator.pop(context);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$staffName assigned successfully'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Assignment failed: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Assign Delivery Boy'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: StreamBuilder<QuerySnapshot>(
+          stream: db
+              .collection('users')
+              .where('role', isEqualTo: 'delivery_boy')
+              .snapshots(),
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return Text('Error: ${snapshot.error}');
+            }
+
+            if (!snapshot.hasData) {
+              return const Center(
+                child: CircularProgressIndicator(),
+              );
+            }
+
+            final staff = snapshot.data!.docs.where((doc) {
+              final data = doc.data() as Map<String, dynamic>;
+              return data['active'] == true;
+            }).toList();
+
+            if (staff.isEmpty) {
+              return const Text('No active Delivery Boy found');
+            }
+
+            return DropdownButtonFormField<String>(
+              value: selectedStaffId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Select Delivery Boy',
+                border: OutlineInputBorder(),
+              ),
+              items: staff.map((doc) {
+                final data = doc.data() as Map<String, dynamic>;
+
+                return DropdownMenuItem<String>(
+                  value: doc.id,
+                  child: Text(
+                    '${textValue(data['name'], 'Delivery Boy')}'
+                    ' - ${textValue(data['phone'])}',
+                  ),
+                );
+              }).toList(),
+              onChanged: saving
+                  ? null
+                  : (value) {
+                      setState(() {
+                        selectedStaffId = value;
+                      });
+                    },
+            );
+          },
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: saving || selectedStaffId == null
+              ? null
+              : () {
+                  final selectedDoc = staffDocumentReference(
+                    selectedStaffId!,
+                  );
+
+                  selectedDoc.get().then((doc) {
+                    if (!doc.exists || !mounted) return;
+
+                    final data = doc.data() as Map<String, dynamic>;
+
+                    if (data['active'] != true ||
+                        data['role'] != 'delivery_boy') {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('This Delivery Boy is not active'),
+                        ),
+                      );
+                      return;
+                    }
+
+                    assignStaff(
+                      doc.id,
+                      textValue(data['name'], 'Delivery Boy'),
+                    );
+                  }).catchError((error) {
+                    if (!mounted) return;
+
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Error: $error'),
+                      ),
+                    );
+                  });
+                },
+          child: Text(saving ? 'Assigning...' : 'Assign Order'),
+        ),
+      ],
+    );
+  }
+
+  DocumentReference<Map<String, dynamic>> staffDocumentReference(
+    String staffId,
+  ) {
+    return db.collection('users').doc(staffId);
   }
 }
 
