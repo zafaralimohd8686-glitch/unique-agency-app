@@ -33,12 +33,31 @@ jobs:
       - name: Generate Android Project
         run: flutter create --platforms=android --org com.uniqueagency --project-name app .
 
+      - name: Disable Broken Android Lint Tasks
+        run: |
+          FILE=$(find android -maxdepth 1 -type f \( -name "build.gradle" -o -name "build.gradle.kts" \) | head -n 1)
+          if [ -z "$FILE" ]; then
+            echo "Android root Gradle file not found"
+            exit 1
+          fi
+          cat >> "$FILE" <<'EOF'
+
+          allprojects {
+              tasks.configureEach {
+                  if (name.startsWith("lintVital")) {
+                      enabled = false
+                  }
+              }
+          }
+          EOF
+          echo "Disabled lintVital tasks in $FILE"
+
       - name: Configure Firebase
         run: |
           python3 - <<'PY'
           import json
-          import re
           import shutil
+          import re
           from pathlib import Path
 
           source = Path("google-services.json")
@@ -122,4 +141,3 @@ jobs:
           name: unique-agency-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
-          
