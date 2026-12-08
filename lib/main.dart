@@ -1,3 +1,4 @@
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,6 +8,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
+
 import 'stock_screen.dart';
 import 'retailer_screen.dart';
 import 'order_management_screen.dart';
@@ -59,7 +61,10 @@ class AuthCheck extends StatelessWidget {
         }
 
         final user = authSnapshot.data;
-        if (user == null) return const PhoneLoginScreen();
+
+        if (user == null) {
+          return const PhoneLoginScreen();
+        }
 
         return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
           stream: FirebaseFirestore.instance
@@ -70,9 +75,13 @@ class AuthCheck extends StatelessWidget {
             if (userSnapshot.connectionState == ConnectionState.waiting) {
               return const LoadingScreen();
             }
+
             if (userSnapshot.hasError) {
-              return ErrorScreen(message: userSnapshot.error.toString());
+              return ErrorScreen(
+                message: userSnapshot.error.toString(),
+              );
             }
+
             if (!userSnapshot.hasData || !userSnapshot.data!.exists) {
               return const AccessDeniedScreen();
             }
@@ -84,6 +93,7 @@ class AuthCheck extends StatelessWidget {
             if (!active || role != 'admin') {
               return const AccessDeniedScreen();
             }
+
             return const RoleDashboard();
           },
         );
@@ -105,6 +115,7 @@ class LoadingScreen extends StatelessWidget {
 
 class ErrorScreen extends StatelessWidget {
   final String message;
+
   const ErrorScreen({super.key, required this.message});
 
   @override
@@ -153,7 +164,7 @@ class AccessDeniedScreen extends StatelessWidget {
 }
 
 // --------------------------------------------------
-// PHONE OTP LOGIN
+// MOBILE NUMBER + PASSWORD LOGIN
 // --------------------------------------------------
 
 class PhoneLoginScreen extends StatefulWidget {
@@ -164,77 +175,38 @@ class PhoneLoginScreen extends StatefulWidget {
 }
 
 class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
-  final phoneController = TextEditingController();
-  final otpController = TextEditingController();
+  final phoneController = TextEditingController(
+    text: '8686999094',
+  );
 
-  String verificationId = '';
-  bool otpSent = false;
+  final passwordController = TextEditingController();
+
   bool loading = false;
+  bool hidePassword = true;
   String? errorMessage;
 
   @override
   void dispose() {
     phoneController.dispose();
-    otpController.dispose();
+    passwordController.dispose();
     super.dispose();
   }
 
-  String get formattedPhone {
+  Future<void> login() async {
     final phone = phoneController.text.trim();
-    if (phone.startsWith('+')) return phone;
-    if (phone.length == 10) return '+91$phone';
-    return phone;
-  }
+    final password = passwordController.text;
 
-  Future<void> sendOtp() async {
-    if (phoneController.text.trim().isEmpty) {
-      setState(() => errorMessage = 'Please enter your mobile number.');
-      return;
-    }
-
-    setState(() {
-      loading = true;
-      errorMessage = null;
-    });
-
-    try {
-      await FirebaseAuth.instance.verifyPhoneNumber(
-        phoneNumber: formattedPhone,
-        timeout: const Duration(seconds: 60),
-        verificationCompleted: (PhoneAuthCredential credential) async {
-          await FirebaseAuth.instance.signInWithCredential(credential);
-        },
-        verificationFailed: (FirebaseAuthException e) {
-          if (!mounted) return;
-          setState(() {
-            loading = false;
-            errorMessage = e.message ?? 'OTP verification failed.';
-          });
-        },
-        codeSent: (String id, int? resendToken) {
-          if (!mounted) return;
-          setState(() {
-            verificationId = id;
-            otpSent = true;
-            loading = false;
-          });
-        },
-        codeAutoRetrievalTimeout: (String id) {
-          verificationId = id;
-        },
-      );
-    } catch (e) {
-      if (!mounted) return;
+    if (phone != '8686999094') {
       setState(() {
-        loading = false;
-        errorMessage = e.toString();
+        errorMessage = 'Invalid Admin Mobile Number.';
       });
+      return;
     }
-  }
 
-  Future<void> verifyOtp() async {
-    if (otpController.text.trim().isEmpty) {
-      setState(() => errorMessage = 'Please enter OTP.');
+    if (password.isEmpty) {
+      setState(() {
+        errorMessage = 'Please enter your password.';
+      });
       return;
     }
 
@@ -244,19 +216,20 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
     });
 
     try {
-      final credential = PhoneAuthProvider.credential(
-        verificationId: verificationId,
-        smsCode: otpController.text.trim(),
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: 'admin8686999094@uniqueagency.app',
+        password: password,
       );
-      await FirebaseAuth.instance.signInWithCredential(credential);
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
+
       setState(() {
         loading = false;
-        errorMessage = e.message ?? 'Invalid OTP.';
+        errorMessage = e.message ?? 'Login failed.';
       });
     } catch (e) {
       if (!mounted) return;
+
       setState(() {
         loading = false;
         errorMessage = e.toString();
@@ -276,63 +249,76 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.store, size: 65, color: Colors.blue),
+                  const Icon(
+                    Icons.store,
+                    size: 65,
+                    color: Colors.blue,
+                  ),
                   const SizedBox(height: 12),
                   const Text(
                     'UNIQUE AGENCY',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   const Text('FMCG Distribution App'),
                   const SizedBox(height: 28),
+
                   TextField(
                     controller: phoneController,
                     keyboardType: TextInputType.phone,
-                    enabled: !otpSent,
                     decoration: const InputDecoration(
-                      labelText: 'Mobile Number',
+                      labelText: 'Admin Mobile Number',
                       prefixIcon: Icon(Icons.phone),
                       border: OutlineInputBorder(),
                     ),
                   ),
-                  if (otpSent) ...[
-                    const SizedBox(height: 15),
-                    TextField(
-                      controller: otpController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Enter OTP',
-                        prefixIcon: Icon(Icons.lock),
-                        border: OutlineInputBorder(),
+
+                  const SizedBox(height: 15),
+
+                  TextField(
+                    controller: passwordController,
+                    obscureText: hidePassword,
+                    decoration: InputDecoration(
+                      labelText: 'Password',
+                      prefixIcon: const Icon(Icons.lock),
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        onPressed: () {
+                          setState(() {
+                            hidePassword = !hidePassword;
+                          });
+                        },
+                        icon: Icon(
+                          hidePassword
+                              ? Icons.visibility
+                              : Icons.visibility_off,
+                        ),
                       ),
                     ),
-                  ],
+                  ),
+
                   if (errorMessage != null) ...[
                     const SizedBox(height: 12),
-                    Text(errorMessage!, style: const TextStyle(color: Colors.red)),
+                    Text(
+                      errorMessage!,
+                      style: const TextStyle(color: Colors.red),
+                      textAlign: TextAlign.center,
+                    ),
                   ],
+
                   const SizedBox(height: 20),
+
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
-                      onPressed: loading ? null : (otpSent ? verifyOtp : sendOtp),
+                      onPressed: loading ? null : login,
                       child: loading
                           ? const CircularProgressIndicator()
-                          : Text(otpSent ? 'Verify OTP' : 'Send OTP'),
+                          : const Text('Login'),
                     ),
                   ),
-                  if (otpSent)
-                    TextButton(
-                      onPressed: loading
-                          ? null
-                          : () {
-                              setState(() {
-                                otpSent = false;
-                                otpController.clear();
-                                errorMessage = null;
-                              });
-                            },
-                      child: const Text('Change Mobile Number'),
-                    ),
                 ],
               ),
             ),
@@ -370,7 +356,10 @@ class RoleDashboard extends StatelessWidget {
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                ),
               ),
             ],
           ),
@@ -405,7 +394,9 @@ class RoleDashboard extends StatelessWidget {
               onTap: () {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const ProductScreen()),
+                  MaterialPageRoute(
+                    builder: (_) => const ProductScreen(),
+                  ),
                 );
               },
             ),
@@ -416,62 +407,66 @@ class RoleDashboard extends StatelessWidget {
               onTap: () {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const BrandScreen()),
+                  MaterialPageRoute(
+                    builder: (_) => const BrandScreen(),
+                  ),
                 );
               },
             ),
             dashboardCard(
-  context,
-  title: 'Stock Management',
-  icon: Icons.warehouse,
-  onTap: () {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => StockScreen(),
-      ),
-    );
-  },
-             
+              context,
+              title: 'Stock Management',
+              icon: Icons.warehouse,
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => StockScreen(),
+                  ),
+                );
+              },
             ),
             dashboardCard(
               context,
               title: 'Retailers',
               icon: Icons.people,
               onTap: () {
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (_) => RetailerScreen(),
-    ),
-  );
-},
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => RetailerScreen(),
+                  ),
+                );
+              },
             ),
             dashboardCard(
-  context,
-  title: 'Orders',
-  icon: Icons.shopping_cart,
-  onTap: () {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => const OrderManagementScreen(),
-      ),
-    );
-  },
-),
-            
+              context,
+              title: 'Orders',
+              icon: Icons.shopping_cart,
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const OrderManagementScreen(),
+                  ),
+                );
+              },
+            ),
             dashboardCard(
               context,
               title: 'Staff Management',
               icon: Icons.badge,
-              onTap: () => showComingSoon(context, 'Staff Management'),
+              onTap: () {
+                showComingSoon(context, 'Staff Management');
+              },
             ),
             dashboardCard(
               context,
               title: 'Reports',
               icon: Icons.bar_chart,
-              onTap: () => showComingSoon(context, 'Reports'),
+              onTap: () {
+                showComingSoon(context, 'Reports');
+              },
             ),
           ],
         ),
@@ -482,7 +477,9 @@ class RoleDashboard extends StatelessWidget {
 
 void showComingSoon(BuildContext context, String feature) {
   ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text('$feature will be added in the next update.')),
+    SnackBar(
+      content: Text('$feature will be added in the next update.'),
+    ),
   );
 }
 
@@ -500,7 +497,10 @@ class BrandScreen extends StatelessWidget {
   }) async {
     await showDialog(
       context: context,
-      builder: (_) => BrandFormDialog(brandId: brandId, oldName: oldName),
+      builder: (_) => BrandFormDialog(
+        brandId: brandId,
+        oldName: oldName,
+      ),
     );
   }
 
@@ -509,7 +509,9 @@ class BrandScreen extends StatelessWidget {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete Brand?'),
-        content: const Text('Are you sure you want to delete this brand?'),
+        content: const Text(
+          'Are you sure you want to delete this brand?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -524,7 +526,10 @@ class BrandScreen extends StatelessWidget {
     );
 
     if (confirm == true) {
-      await FirebaseFirestore.instance.collection('brands').doc(id).delete();
+      await FirebaseFirestore.instance
+          .collection('brands')
+          .doc(id)
+          .delete();
     }
   }
 
@@ -533,18 +538,27 @@ class BrandScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Brand Management')),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection('brands').orderBy('name').snapshots(),
+        stream: FirebaseFirestore.instance
+            .collection('brands')
+            .orderBy('name')
+            .snapshots(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return Center(child: Text('Error: ${snapshot.error}'));
           }
+
           if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
+            return const Center(
+              child: CircularProgressIndicator(),
+            );
           }
 
           final brands = snapshot.data!.docs;
+
           if (brands.isEmpty) {
-            return const Center(child: Text('No brands added yet.'));
+            return const Center(
+              child: Text('No brands added yet.'),
+            );
           }
 
           return ListView.builder(
@@ -556,19 +570,31 @@ class BrandScreen extends StatelessWidget {
 
               return Card(
                 child: ListTile(
-                  leading: const CircleAvatar(child: Icon(Icons.business)),
+                  leading: const CircleAvatar(
+                    child: Icon(Icons.business),
+                  ),
                   title: Text(name),
                   trailing: PopupMenuButton<String>(
                     onSelected: (value) {
                       if (value == 'edit') {
-                        openBrandDialog(context, brandId: brand.id, oldName: name);
+                        openBrandDialog(
+                          context,
+                          brandId: brand.id,
+                          oldName: name,
+                        );
                       } else if (value == 'delete') {
                         deleteBrand(context, brand.id);
                       }
                     },
                     itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'edit', child: Text('Edit')),
-                      PopupMenuItem(value: 'delete', child: Text('Delete')),
+                      PopupMenuItem(
+                        value: 'edit',
+                        child: Text('Edit'),
+                      ),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Delete'),
+                      ),
                     ],
                   ),
                 ),
@@ -590,7 +616,11 @@ class BrandFormDialog extends StatefulWidget {
   final String? brandId;
   final String? oldName;
 
-  const BrandFormDialog({super.key, this.brandId, this.oldName});
+  const BrandFormDialog({
+    super.key,
+    this.brandId,
+    this.oldName,
+  });
 
   @override
   State<BrandFormDialog> createState() => _BrandFormDialogState();
@@ -604,7 +634,9 @@ class _BrandFormDialogState extends State<BrandFormDialog> {
   @override
   void initState() {
     super.initState();
-    nameController = TextEditingController(text: widget.oldName ?? '');
+    nameController = TextEditingController(
+      text: widget.oldName ?? '',
+    );
   }
 
   @override
@@ -615,6 +647,7 @@ class _BrandFormDialogState extends State<BrandFormDialog> {
 
   Future<void> saveBrand() async {
     if (!formKey.currentState!.validate()) return;
+
     setState(() => saving = true);
 
     try {
@@ -629,22 +662,31 @@ class _BrandFormDialogState extends State<BrandFormDialog> {
           'createdAt': FieldValue.serverTimestamp(),
         });
       } else {
-        await FirebaseFirestore.instance.collection('brands').doc(widget.brandId).update(data);
+        await FirebaseFirestore.instance
+            .collection('brands')
+            .doc(widget.brandId)
+            .update(data);
       }
 
       if (!mounted) return;
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
+
       setState(() => saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e')),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.brandId == null ? 'Add Brand' : 'Edit Brand'),
+      title: Text(
+        widget.brandId == null ? 'Add Brand' : 'Edit Brand',
+      ),
       content: Form(
         key: formKey,
         child: TextFormField(
@@ -654,7 +696,9 @@ class _BrandFormDialogState extends State<BrandFormDialog> {
             border: OutlineInputBorder(),
           ),
           validator: (value) {
-            if (value == null || value.trim().isEmpty) return 'Please enter brand name.';
+            if (value == null || value.trim().isEmpty) {
+              return 'Please enter brand name.';
+            }
             return null;
           },
         ),
@@ -666,7 +710,9 @@ class _BrandFormDialogState extends State<BrandFormDialog> {
         ),
         ElevatedButton(
           onPressed: saving ? null : saveBrand,
-          child: saving ? const CircularProgressIndicator() : const Text('Save'),
+          child: saving
+              ? const CircularProgressIndicator()
+              : const Text('Save'),
         ),
       ],
     );
@@ -696,12 +742,17 @@ class ProductScreen extends StatelessWidget {
     );
   }
 
-  Future<void> deleteProduct(BuildContext context, String id) async {
+  Future<void> deleteProduct(
+    BuildContext context,
+    String id,
+  ) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete Product?'),
-        content: const Text('Are you sure you want to delete this product?'),
+        content: const Text(
+          'Are you sure you want to delete this product?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -716,13 +767,18 @@ class ProductScreen extends StatelessWidget {
     );
 
     if (confirm == true) {
-      await FirebaseFirestore.instance.collection('products').doc(id).delete();
+      await FirebaseFirestore.instance
+          .collection('products')
+          .doc(id)
+          .delete();
     }
   }
 
   Widget productImage(String? imageUrl) {
     if (imageUrl == null || imageUrl.isEmpty) {
-      return const CircleAvatar(child: Icon(Icons.inventory_2));
+      return const CircleAvatar(
+        child: Icon(Icons.inventory_2),
+      );
     }
 
     return ClipRRect(
@@ -748,30 +804,49 @@ class ProductScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Product Management')),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection('brands').orderBy('name').snapshots(),
+        stream: FirebaseFirestore.instance
+            .collection('brands')
+            .orderBy('name')
+            .snapshots(),
         builder: (context, brandSnapshot) {
           if (brandSnapshot.hasError) {
-            return Center(child: Text('Error: ${brandSnapshot.error}'));
+            return Center(
+              child: Text('Error: ${brandSnapshot.error}'),
+            );
           }
+
           if (!brandSnapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
+            return const Center(
+              child: CircularProgressIndicator(),
+            );
           }
 
           final brands = brandSnapshot.data!.docs;
 
           return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: FirebaseFirestore.instance.collection('products').orderBy('name').snapshots(),
+            stream: FirebaseFirestore.instance
+                .collection('products')
+                .orderBy('name')
+                .snapshots(),
             builder: (context, productSnapshot) {
               if (productSnapshot.hasError) {
-                return Center(child: Text('Error: ${productSnapshot.error}'));
+                return Center(
+                  child: Text('Error: ${productSnapshot.error}'),
+                );
               }
+
               if (!productSnapshot.hasData) {
-                return const Center(child: CircularProgressIndicator());
+                return const Center(
+                  child: CircularProgressIndicator(),
+                );
               }
 
               final products = productSnapshot.data!.docs;
+
               if (products.isEmpty) {
-                return const Center(child: Text('No products added yet. Tap + to add.'));
+                return const Center(
+                  child: Text('No products added yet. Tap + to add.'),
+                );
               }
 
               return ListView.builder(
@@ -780,20 +855,31 @@ class ProductScreen extends StatelessWidget {
                 itemBuilder: (context, index) {
                   final product = products[index];
                   final data = product.data();
+
                   final mrp = data['mrp'] ?? 0;
-                  final dp = data['distributorPrice'] ?? data['wholesalePrice'] ?? 0;
+                  final dp = data['distributorPrice'] ??
+                      data['wholesalePrice'] ??
+                      0;
                   final marginValue = data['margin'] ?? 0;
-                  final marginPercentValue = data['marginRate'] ?? data['marginPercent'] ?? 0;
+                  final marginPercentValue =
+                      data['marginRate'] ??
+                      data['marginPercent'] ??
+                      0;
 
                   return Card(
                     child: ListTile(
                       isThreeLine: true,
-                      leading: productImage(data['imageUrl']?.toString()),
-                      title: Text((data['name'] ?? '').toString()),
+                      leading: productImage(
+                        data['imageUrl']?.toString(),
+                      ),
+                      title: Text(
+                        (data['name'] ?? '').toString(),
+                      ),
                       subtitle: Text(
                         'Brand: ${data['brandName'] ?? ''}\n'
                         'MRP: Rs. $mrp | DP: Rs. $dp\n'
-                        'Distributor Margin: Rs. $marginValue (${marginPercentValue}%)',
+                        'Distributor Margin: Rs. $marginValue '
+                        '(${marginPercentValue}%)',
                       ),
                       trailing: PopupMenuButton<String>(
                         onSelected: (value) {
@@ -809,8 +895,14 @@ class ProductScreen extends StatelessWidget {
                           }
                         },
                         itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'edit', child: Text('Edit')),
-                          PopupMenuItem(value: 'delete', child: Text('Delete')),
+                          PopupMenuItem(
+                            value: 'edit',
+                            child: Text('Edit'),
+                          ),
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: Text('Delete'),
+                          ),
                         ],
                       ),
                     ),
@@ -823,12 +915,18 @@ class ProductScreen extends StatelessWidget {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
-          final brandSnapshot = await FirebaseFirestore.instance.collection('brands').orderBy('name').get();
+          final brandSnapshot = await FirebaseFirestore.instance
+              .collection('brands')
+              .orderBy('name')
+              .get();
+
           if (!context.mounted) return;
 
           if (brandSnapshot.docs.isEmpty) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Please add a brand first.')),
+              const SnackBar(
+                content: Text('Please add a brand first.'),
+              ),
             );
             return;
           }
@@ -843,7 +941,7 @@ class ProductScreen extends StatelessWidget {
 }
 
 // --------------------------------------------------
-// PRODUCT FORM - MRP + MARGIN RATE (10% TO 30%)
+// PRODUCT FORM - MRP + MARGIN RATE
 // --------------------------------------------------
 
 class ProductFormDialog extends StatefulWidget {
@@ -859,7 +957,8 @@ class ProductFormDialog extends StatefulWidget {
   });
 
   @override
-  State<ProductFormDialog> createState() => _ProductFormDialogState();
+  State<ProductFormDialog> createState() =>
+      _ProductFormDialogState();
 }
 
 class _ProductFormDialogState extends State<ProductFormDialog> {
@@ -878,19 +977,21 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
   bool saving = false;
   bool uploading = false;
 
-  double get mrp => double.tryParse(mrpController.text.trim()) ?? 0;
+  double get mrp =>
+      double.tryParse(mrpController.text.trim()) ?? 0;
 
-  // DP = MRP / (1 + margin rate / 100)
   double get dp {
     if (mrp <= 0) return 0;
     return mrp / (1 + selectedMarginRate / 100);
   }
 
-  // Margin amount = MRP - DP
   double get marginAmount => mrp - dp;
 
-  double get roundedDp => double.parse(dp.toStringAsFixed(2));
-  double get roundedMargin => double.parse(marginAmount.toStringAsFixed(2));
+  double get roundedDp =>
+      double.parse(dp.toStringAsFixed(2));
+
+  double get roundedMargin =>
+      double.parse(marginAmount.toStringAsFixed(2));
 
   double nearestAllowedMargin(double value) {
     var nearest = marginOptions.first;
@@ -898,11 +999,13 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
 
     for (final option in marginOptions) {
       final difference = (value - option).abs();
+
       if (difference < smallestDifference) {
         nearest = option;
         smallestDifference = difference;
       }
     }
+
     return nearest;
   }
 
@@ -912,8 +1015,14 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
 
     final old = widget.oldData ?? {};
 
-    nameController = TextEditingController(text: (old['name'] ?? '').toString());
-    mrpController = TextEditingController(text: old['mrp']?.toString() ?? '');
+    nameController = TextEditingController(
+      text: (old['name'] ?? '').toString(),
+    );
+
+    mrpController = TextEditingController(
+      text: old['mrp']?.toString() ?? '',
+    );
+
     descriptionController = TextEditingController(
       text: (old['description'] ?? '').toString(),
     );
@@ -924,21 +1033,28 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
 
     if (selectedBrandId == null && widget.brands.isNotEmpty) {
       selectedBrandId = widget.brands.first.id;
-      selectedBrandName = (widget.brands.first.data()['name'] ?? '').toString();
+      selectedBrandName =
+          (widget.brands.first.data()['name'] ?? '').toString();
     }
 
-    // For an existing product, estimate its old rate from MRP and DP,
-    // then select the nearest available whole-number rate from 10% to 30%.
     final oldMrpValue = old['mrp'];
-    final oldMrp = oldMrpValue is num ? oldMrpValue.toDouble() : 0.0;
+    final oldMrp =
+        oldMrpValue is num ? oldMrpValue.toDouble() : 0.0;
 
-    final oldDpValue = old['distributorPrice'] ?? old['wholesalePrice'];
-    final oldDp = oldDpValue is num ? oldDpValue.toDouble() : 0.0;
+    final oldDpValue =
+        old['distributorPrice'] ?? old['wholesalePrice'];
+
+    final oldDp =
+        oldDpValue is num ? oldDpValue.toDouble() : 0.0;
 
     final savedRateValue = old['marginRate'];
-    final savedRate = savedRateValue is num ? savedRateValue.toDouble() : null;
 
-    if (savedRate != null && marginOptions.contains(savedRate)) {
+    final savedRate = savedRateValue is num
+        ? savedRateValue.toDouble()
+        : null;
+
+    if (savedRate != null &&
+        marginOptions.contains(savedRate)) {
       selectedMarginRate = savedRate;
     } else if (oldMrp > 0 && oldDp > 0) {
       final estimatedRate = ((oldMrp / oldDp) - 1) * 100;
@@ -957,6 +1073,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
   Future<void> pickProductImage() async {
     try {
       final picker = ImagePicker();
+
       final image = await picker.pickImage(
         source: ImageSource.gallery,
         imageQuality: 80,
@@ -964,11 +1081,15 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       );
 
       if (image == null) return;
+
       setState(() => selectedImage = image);
     } catch (e) {
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Image selection failed: $e')),
+        SnackBar(
+          content: Text('Image selection failed: $e'),
+        ),
       );
     }
   }
@@ -980,37 +1101,61 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
 
     try {
       final uri = Uri.parse(
-        'https://api.cloudinary.com/v1_1/$cloudinaryCloudName/image/upload',
+        'https://api.cloudinary.com/v1_1/'
+        '$cloudinaryCloudName/image/upload',
       );
 
       final request = http.MultipartRequest('POST', uri);
+
       request.fields['upload_preset'] = cloudinaryUploadPreset;
+
       request.files.add(
-        await http.MultipartFile.fromPath('file', selectedImage!.path),
+        await http.MultipartFile.fromPath(
+          'file',
+          selectedImage!.path,
+        ),
       );
 
       final streamedResponse = await request.send();
-      final response = await http.Response.fromStream(streamedResponse);
+      final response =
+          await http.Response.fromStream(streamedResponse);
+
       final result = jsonDecode(response.body);
 
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw Exception(result['error']?['message'] ?? 'Cloudinary upload failed.');
+      if (response.statusCode < 200 ||
+          response.statusCode >= 300) {
+        throw Exception(
+          result['error']?['message'] ??
+              'Cloudinary upload failed.',
+        );
       }
 
-      final uploadedUrl = result['secure_url']?.toString();
+      final uploadedUrl =
+          result['secure_url']?.toString();
+
       if (uploadedUrl == null || uploadedUrl.isEmpty) {
         throw Exception('Image URL was not returned.');
       }
+
       return uploadedUrl;
     } finally {
-      if (mounted) setState(() => uploading = false);
+      if (mounted) {
+        setState(() => uploading = false);
+      }
     }
   }
 
   String? validateMrp(String? value) {
-    if (value == null || value.trim().isEmpty) return 'Please enter MRP.';
+    if (value == null || value.trim().isEmpty) {
+      return 'Please enter MRP.';
+    }
+
     final number = double.tryParse(value.trim());
-    if (number == null || number <= 0) return 'Enter a valid MRP greater than 0.';
+
+    if (number == null || number <= 0) {
+      return 'Enter a valid MRP greater than 0.';
+    }
+
     return null;
   }
 
@@ -1019,7 +1164,9 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
 
     if (selectedBrandId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select a brand.')),
+        const SnackBar(
+          content: Text('Please select a brand.'),
+        ),
       );
       return;
     }
@@ -1027,7 +1174,8 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
     setState(() => saving = true);
 
     try {
-      final uploadedImageUrl = await uploadImageToCloudinary();
+      final uploadedImageUrl =
+          await uploadImageToCloudinary();
 
       final data = <String, dynamic>{
         'name': nameController.text.trim(),
@@ -1038,19 +1186,20 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
         'wholesalePrice': roundedDp,
         'marginRate': selectedMarginRate,
         'margin': roundedMargin,
-        // Kept for compatibility with any older screen using this field.
         'marginPercent': selectedMarginRate,
         'description': descriptionController.text.trim(),
         'imageUrl': uploadedImageUrl,
         'updatedAt': FieldValue.serverTimestamp(),
-        // Remove the previous purchase/base-price field from edited records.
         'basePrice': FieldValue.delete(),
       };
 
       if (widget.productId == null) {
         data.remove('basePrice');
         data['createdAt'] = FieldValue.serverTimestamp();
-        await FirebaseFirestore.instance.collection('products').add(data);
+
+        await FirebaseFirestore.instance
+            .collection('products')
+            .add(data);
       } else {
         await FirebaseFirestore.instance
             .collection('products')
@@ -1062,7 +1211,9 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
+
       setState(() => saving = false);
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Product save failed: $e'),
@@ -1085,7 +1236,10 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       ),
       child: Text(
         amount.toStringAsFixed(2),
-        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        style: const TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -1095,7 +1249,9 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
     final isEditing = widget.productId != null;
 
     return AlertDialog(
-      title: Text(isEditing ? 'Edit Product' : 'Add Product'),
+      title: Text(
+        isEditing ? 'Edit Product' : 'Add Product',
+      ),
       content: SizedBox(
         width: 500,
         child: SingleChildScrollView(
@@ -1127,27 +1283,43 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                                 child: Image.network(
                                   imageUrl!,
                                   fit: BoxFit.cover,
-                                  errorBuilder: (context, error, stackTrace) {
-                                    return const Icon(Icons.broken_image, size: 45);
+                                  errorBuilder: (
+                                    context,
+                                    error,
+                                    stackTrace,
+                                  ) {
+                                    return const Icon(
+                                      Icons.broken_image,
+                                      size: 45,
+                                    );
                                   },
                                 ),
                               )
                             : const Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.center,
                                 children: [
-                                  Icon(Icons.add_a_photo, size: 38),
+                                  Icon(
+                                    Icons.add_a_photo,
+                                    size: 38,
+                                  ),
                                   SizedBox(height: 6),
                                   Text('Product Image'),
                                 ],
                               ),
                   ),
                 ),
+
                 const SizedBox(height: 8),
+
                 TextButton.icon(
                   onPressed: saving ? null : pickProductImage,
                   icon: const Icon(Icons.photo_library),
-                  label: const Text('Select Image from Gallery'),
+                  label: const Text(
+                    'Select Image from Gallery',
+                  ),
                 ),
+
                 const SizedBox(height: 12),
 
                 TextFormField(
@@ -1157,12 +1329,14 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                     border: OutlineInputBorder(),
                   ),
                   validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
+                    if (value == null ||
+                        value.trim().isEmpty) {
                       return 'Please enter product name.';
                     }
                     return null;
                   },
                 ),
+
                 const SizedBox(height: 12),
 
                 DropdownButtonFormField<String>(
@@ -1173,7 +1347,9 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                     border: OutlineInputBorder(),
                   ),
                   items: widget.brands.map((brand) {
-                    final brandName = (brand.data()['name'] ?? '').toString();
+                    final brandName =
+                        (brand.data()['name'] ?? '').toString();
+
                     return DropdownMenuItem<String>(
                       value: brand.id,
                       child: Text(brandName),
@@ -1184,20 +1360,28 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                       : (value) {
                           setState(() {
                             selectedBrandId = value;
+
                             final selected = widget.brands
                                 .where((brand) => brand.id == value)
                                 .toList();
+
                             selectedBrandName = selected.isEmpty
                                 ? ''
-                                : (selected.first.data()['name'] ?? '').toString();
+                                : (selected.first.data()['name'] ??
+                                        '')
+                                    .toString();
                           });
                         },
                 ),
+
                 const SizedBox(height: 12),
 
                 TextFormField(
                   controller: mrpController,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     labelText: 'MRP',
@@ -1206,6 +1390,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                   ),
                   validator: validateMrp,
                 ),
+
                 const SizedBox(height: 12),
 
                 DropdownButtonFormField<double>(
@@ -1218,28 +1403,36 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                   items: marginOptions.map((rate) {
                     return DropdownMenuItem<double>(
                       value: rate,
-                      child: Text('${rate.toStringAsFixed(0)}%'),
+                      child: Text(
+                        '${rate.toStringAsFixed(0)}%',
+                      ),
                     );
                   }).toList(),
                   onChanged: saving
                       ? null
                       : (value) {
                           if (value == null) return;
-                          setState(() => selectedMarginRate = value);
+
+                          setState(() {
+                            selectedMarginRate = value;
+                          });
                         },
                 ),
+
                 const SizedBox(height: 12),
 
                 readOnlyAmountField(
                   label: 'Dealer Purchasing Price (DP)',
                   amount: roundedDp,
                 ),
+
                 const SizedBox(height: 12),
 
                 readOnlyAmountField(
                   label: 'Distributor Margin Amount',
                   amount: roundedMargin,
                 ),
+
                 const SizedBox(height: 12),
 
                 Container(
@@ -1248,27 +1441,42 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                   decoration: BoxDecoration(
                     color: Colors.blue.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.blue.withValues(alpha: 0.3)),
+                    border: Border.all(
+                      color: Colors.blue.withValues(alpha: 0.3),
+                    ),
                   ),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment:
+                        CrossAxisAlignment.start,
                     children: [
                       const Text(
                         'Automatic Margin Calculation',
-                        style: TextStyle(fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       const SizedBox(height: 8),
-                      Text('Selected Margin: ${selectedMarginRate.toStringAsFixed(0)}%'),
-                      Text('DP = MRP divided by (1 + Margin Rate divided by 100)'),
-                      Text('Margin Amount = MRP minus DP'),
+                      Text(
+                        'Selected Margin: '
+                        '${selectedMarginRate.toStringAsFixed(0)}%',
+                      ),
+                      const Text(
+                        'DP = MRP divided by '
+                        '(1 + Margin Rate divided by 100)',
+                      ),
+                      const Text(
+                        'Margin Amount = MRP minus DP',
+                      ),
                       const SizedBox(height: 5),
                       Text(
-                        'Example: MRP Rs. 240 at 16% gives DP Rs. ${(240 / 1.16).toStringAsFixed(2)}',
+                        'Example: MRP Rs. 240 at 16% gives '
+                        'DP Rs. ${(240 / 1.16).toStringAsFixed(2)}',
                         style: const TextStyle(fontSize: 12),
                       ),
                     ],
                   ),
                 ),
+
                 const SizedBox(height: 12),
 
                 TextFormField(
@@ -1279,6 +1487,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                     border: OutlineInputBorder(),
                   ),
                 ),
+
                 if (uploading) ...[
                   const SizedBox(height: 15),
                   const LinearProgressIndicator(),
@@ -1292,18 +1501,26 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: saving || uploading ? null : () => Navigator.pop(context),
+          onPressed: saving || uploading
+              ? null
+              : () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
         ElevatedButton(
-          onPressed: saving || uploading ? null : saveProduct,
+          onPressed: saving || uploading
+              ? null
+              : saveProduct,
           child: saving || uploading
               ? const SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                  ),
                 )
-              : Text(isEditing ? 'Update Product' : 'Save Product'),
+              : Text(
+                  isEditing ? 'Update Product' : 'Save Product',
+                ),
         ),
       ],
     );
