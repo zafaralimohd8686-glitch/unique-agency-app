@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class RetailerScreen extends StatelessWidget {
-  const RetailerScreen({super.key});
+  RetailerScreen({super.key});
 
   final FirebaseFirestore db = FirebaseFirestore.instance;
 
