@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
 import 'stock_screen.dart';
 import 'retailer_screen.dart';
+import 'order_management_screen.dart';
 
 const String cloudinaryCloudName = 'uq1xlf3j';
 const String cloudinaryUploadPreset = 'unique_agency_products';
