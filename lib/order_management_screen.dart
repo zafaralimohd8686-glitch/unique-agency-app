@@ -12,6 +12,10 @@ String money(dynamic value) {
   return '₹${toAmount(value).toStringAsFixed(2)}';
 }
 
+// ------------------------------------------------------------
+// ORDER MANAGEMENT SCREEN
+// ------------------------------------------------------------
+
 class OrderManagementScreen extends StatelessWidget {
   const OrderManagementScreen({super.key});
 
@@ -25,6 +29,81 @@ class OrderManagementScreen extends StatelessWidget {
       'status': status,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+  }
+
+  Future<void> deleteOrder(
+    BuildContext context,
+    String orderId,
+    String orderNumber,
+  ) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete Order?'),
+        content: Text(
+          'Are you sure you want to delete order $orderNumber?\n\n'
+          'Its associated payment history will also be deleted. '
+          'This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    try {
+      final db = FirebaseFirestore.instance;
+
+      final payments = await db
+          .collection('payments')
+          .where('orderId', isEqualTo: orderId)
+          .get();
+
+      // Delete payment records in batches of 450.
+      for (var i = 0; i < payments.docs.length; i += 450) {
+        final batch = db.batch();
+        final end = (i + 450 < payments.docs.length)
+            ? i + 450
+            : payments.docs.length;
+
+        for (var j = i; j < end; j++) {
+          batch.delete(payments.docs[j].reference);
+        }
+
+        await batch.commit();
+      }
+
+      // Delete the order after its payment history.
+      await db.collection('orders').doc(orderId).delete();
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Order deleted successfully.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Delete Error: $e')),
+        );
+      }
+    }
   }
 
   @override
@@ -88,6 +167,8 @@ class OrderManagementScreen extends StatelessWidget {
               final paid = toAmount(data['amountPaid']);
               final balance = toAmount(data['balanceDue']);
               final status = data['status']?.toString() ?? 'Pending';
+              final orderNumber =
+                  data['orderNumber']?.toString() ?? doc.id;
 
               return Card(
                 elevation: 2,
@@ -101,61 +182,114 @@ class OrderManagementScreen extends StatelessWidget {
                         children: [
                           Expanded(
                             child: Text(
-                              data['orderNumber']?.toString() ??
-                                  doc.id,
+                              orderNumber,
                               style: const TextStyle(
                                 fontSize: 17,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                           ),
+
+                          // Edit, Delete and Status menu
                           PopupMenuButton<String>(
-                            tooltip: 'Change status',
+                            tooltip: 'Order options',
                             onSelected: (value) async {
-                              try {
-                                await updateStatus(doc.id, value);
-                              } catch (e) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context)
-                                      .showSnackBar(
-                                    SnackBar(
-                                      content: Text('Error: $e'),
+                              if (value == 'edit') {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => NewOrderScreen(
+                                      editOrderId: doc.id,
+                                      initialData: data,
                                     ),
-                                  );
+                                  ),
+                                );
+                              } else if (value == 'delete') {
+                                await deleteOrder(
+                                  context,
+                                  doc.id,
+                                  orderNumber,
+                                );
+                              } else if (value.startsWith('status:')) {
+                                final newStatus =
+                                    value.substring('status:'.length);
+
+                                try {
+                                  await updateStatus(doc.id, newStatus);
+                                } catch (e) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context)
+                                        .showSnackBar(
+                                      SnackBar(
+                                        content: Text('Error: $e'),
+                                      ),
+                                    );
+                                  }
                                 }
                               }
                             },
                             itemBuilder: (context) => const [
                               PopupMenuItem(
-                                value: 'Pending',
+                                value: 'edit',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.edit, color: Colors.blue),
+                                    SizedBox(width: 10),
+                                    Text('Edit Order'),
+                                  ],
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'delete',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.delete, color: Colors.red),
+                                    SizedBox(width: 10),
+                                    Text('Delete Order'),
+                                  ],
+                                ),
+                              ),
+                              PopupMenuDivider(),
+                              PopupMenuItem(
+                                enabled: false,
+                                child: Text(
+                                  'Change Status',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'status:Pending',
                                 child: Text('Pending'),
                               ),
                               PopupMenuItem(
-                                value: 'Picked Up',
+                                value: 'status:Picked Up',
                                 child: Text('Picked Up'),
                               ),
                               PopupMenuItem(
-                                value: 'Delivered',
+                                value: 'status:Delivered',
                                 child: Text('Delivered'),
                               ),
                               PopupMenuItem(
-                                value: 'Cancelled',
+                                value: 'status:Cancelled',
                                 child: Text('Cancelled'),
                               ),
                             ],
                             child: Chip(
                               label: Text(status),
-                              backgroundColor:
-                                  status == 'Delivered'
-                                      ? Colors.green.shade100
-                                      : status == 'Cancelled'
-                                          ? Colors.red.shade100
-                                          : Colors.orange.shade100,
+                              backgroundColor: status == 'Delivered'
+                                  ? Colors.green.shade100
+                                  : status == 'Cancelled'
+                                      ? Colors.red.shade100
+                                      : Colors.orange.shade100,
                             ),
                           ),
                         ],
                       ),
+
                       const Divider(),
+
                       Text(
                         data['shopName']?.toString() ??
                             data['retailerName']?.toString() ??
@@ -165,36 +299,42 @@ class OrderManagementScreen extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+
                       if ((data['retailerName'] ?? '')
                           .toString()
                           .isNotEmpty)
                         Text('Name: ${data['retailerName']}'),
+
                       if ((data['retailerMobile'] ?? '')
                           .toString()
                           .isNotEmpty)
                         Text('Mobile: ${data['retailerMobile']}'),
+
                       if ((data['retailerAddress'] ?? '')
                           .toString()
                           .isNotEmpty)
                         Text('Address: ${data['retailerAddress']}'),
+
                       const SizedBox(height: 10),
+
                       const Text(
                         'Order Items',
                         style: TextStyle(fontWeight: FontWeight.bold),
                       ),
+
                       const SizedBox(height: 5),
+
                       if (data['items'] is List)
                         ...((data['items'] as List).map((item) {
                           if (item is! Map) {
                             return const SizedBox.shrink();
                           }
-                          final quantity =
-                              toAmount(item['quantity']);
-                          final price =
-                              toAmount(item['unitPrice']);
+
+                          final quantity = toAmount(item['quantity']);
+                          final price = toAmount(item['unitPrice']);
+
                           return Padding(
-                            padding:
-                                const EdgeInsets.symmetric(vertical: 3),
+                            padding: const EdgeInsets.symmetric(vertical: 3),
                             child: Text(
                               '${item['productName'] ?? 'Product'}'
                               '  x $quantity  = '
@@ -202,12 +342,19 @@ class OrderManagementScreen extends StatelessWidget {
                             ),
                           );
                         })),
+
                       const Divider(),
+
                       _amountRow('Total Amount', total),
                       _amountRow('Paid Amount', paid),
-                      _amountRow('Balance Due', balance,
-                          bold: true),
+                      _amountRow(
+                        'Balance Due',
+                        balance,
+                        bold: true,
+                      ),
+
                       const SizedBox(height: 10),
+
                       Row(
                         children: [
                           Expanded(
@@ -217,9 +364,7 @@ class OrderManagementScreen extends StatelessWidget {
                                   context: context,
                                   builder: (_) => PaymentHistoryDialog(
                                     orderId: doc.id,
-                                    orderNumber:
-                                        data['orderNumber']?.toString() ??
-                                            doc.id,
+                                    orderNumber: orderNumber,
                                   ),
                                 );
                               },
@@ -228,8 +373,7 @@ class OrderManagementScreen extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          if (balance > 0 &&
-                              status != 'Cancelled')
+                          if (balance > 0 && status != 'Cancelled')
                             Expanded(
                               child: ElevatedButton.icon(
                                 onPressed: () {
@@ -237,9 +381,7 @@ class OrderManagementScreen extends StatelessWidget {
                                     context: context,
                                     builder: (_) => PaymentDialog(
                                       orderId: doc.id,
-                                      orderNumber:
-                                          data['orderNumber']?.toString() ??
-                                              doc.id,
+                                      orderNumber: orderNumber,
                                     ),
                                   );
                                 },
@@ -260,8 +402,11 @@ class OrderManagementScreen extends StatelessWidget {
     );
   }
 
-  Widget _amountRow(String title, double amount,
-      {bool bold = false}) {
+  Widget _amountRow(
+    String title,
+    double amount, {
+    bool bold = false,
+  }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
@@ -286,11 +431,20 @@ class OrderManagementScreen extends StatelessWidget {
 }
 
 // ------------------------------------------------------------
-// NEW ORDER SCREEN
+// NEW ORDER AND EDIT ORDER SCREEN
 // ------------------------------------------------------------
 
 class NewOrderScreen extends StatefulWidget {
-  const NewOrderScreen({super.key});
+  final String? editOrderId;
+  final Map<String, dynamic>? initialData;
+
+  const NewOrderScreen({
+    super.key,
+    this.editOrderId,
+    this.initialData,
+  });
+
+  bool get isEditing => editOrderId != null;
 
   @override
   State<NewOrderScreen> createState() => _NewOrderScreenState();
@@ -301,12 +455,30 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   Map<String, int> quantities = {};
   bool saving = false;
 
-  double get totalAmount {
-    double total = 0;
-    for (final entry in quantities.entries) {
-      total += 0;
+  @override
+  void initState() {
+    super.initState();
+
+    if (widget.isEditing) {
+      final data = widget.initialData ?? {};
+
+      selectedRetailerId = data['retailerId']?.toString();
+
+      final oldItems = data['items'];
+
+      if (oldItems is List) {
+        for (final item in oldItems) {
+          if (item is Map && item['productId'] != null) {
+            final productId = item['productId'].toString();
+            final quantity = toAmount(item['quantity']).toInt();
+
+            if (quantity > 0) {
+              quantities[productId] = quantity;
+            }
+          }
+        }
+      }
     }
-    return total;
   }
 
   double productPrice(Map<String, dynamic> product) {
@@ -321,6 +493,10 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     Map<String, dynamic> retailer,
     List<QueryDocumentSnapshot<Map<String, dynamic>>> products,
   ) async {
+    if (selectedRetailerId == null) {
+      throw Exception('Please select a retailer.');
+    }
+
     final selectedProducts = products.where((product) {
       return (quantities[product.id] ?? 0) > 0;
     }).toList();
@@ -350,44 +526,81 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       });
     }
 
-    final orderRef =
-        FirebaseFirestore.instance.collection('orders').doc();
-
+    final db = FirebaseFirestore.instance;
     final user = FirebaseAuth.instance.currentUser;
 
-    final orderNumber =
-        'UA-${DateTime.now().millisecondsSinceEpoch}';
+    if (widget.isEditing) {
+      final orderRef = db
+          .collection('orders')
+          .doc(widget.editOrderId);
 
-    await orderRef.set({
-      'orderNumber': orderNumber,
-      'retailerId': selectedRetailerId,
-      'retailerName':
-          retailer['name']?.toString() ?? '',
-      'shopName':
-          retailer['shopName']?.toString() ?? '',
-      'retailerMobile':
-          retailer['mobile']?.toString() ?? '',
-      'retailerAddress':
-          retailer['address']?.toString() ?? '',
-      'items': items,
-      'totalAmount': total,
-      'amountPaid': 0.0,
-      'balanceDue': total,
-      'paymentStatus': 'Unpaid',
-      'status': 'Pending',
-      'createdByUid': user?.uid ?? '',
-      'createdByName': 'Admin',
-      'createdByRole': 'admin',
-      'createdAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+      final oldData = widget.initialData ?? {};
+      final paid = toAmount(oldData['amountPaid']);
+
+      if (total < paid) {
+        throw Exception(
+          'New order total cannot be less than the amount already paid '
+          '(${money(paid)}).',
+        );
+      }
+
+      final balance = total - paid;
+
+      final paymentStatus = balance <= 0
+          ? 'Paid'
+          : paid > 0
+              ? 'Partially Paid'
+              : 'Unpaid';
+
+      await orderRef.update({
+        'retailerId': selectedRetailerId,
+        'retailerName': retailer['name']?.toString() ?? '',
+        'shopName': retailer['shopName']?.toString() ?? '',
+        'retailerMobile': retailer['mobile']?.toString() ?? '',
+        'retailerAddress': retailer['address']?.toString() ?? '',
+        'items': items,
+        'totalAmount': total,
+        'amountPaid': paid,
+        'balanceDue': balance,
+        'paymentStatus': paymentStatus,
+        'updatedAt': FieldValue.serverTimestamp(),
+        'editedByUid': user?.uid ?? '',
+      });
+    } else {
+      final orderRef = db.collection('orders').doc();
+
+      final orderNumber =
+          'UA-${DateTime.now().millisecondsSinceEpoch}';
+
+      await orderRef.set({
+        'orderNumber': orderNumber,
+        'retailerId': selectedRetailerId,
+        'retailerName': retailer['name']?.toString() ?? '',
+        'shopName': retailer['shopName']?.toString() ?? '',
+        'retailerMobile': retailer['mobile']?.toString() ?? '',
+        'retailerAddress': retailer['address']?.toString() ?? '',
+        'items': items,
+        'totalAmount': total,
+        'amountPaid': 0.0,
+        'balanceDue': total,
+        'paymentStatus': 'Unpaid',
+        'status': 'Pending',
+        'createdByUid': user?.uid ?? '',
+        'createdByName': 'Admin',
+        'createdByRole': 'admin',
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Create New Order'),
+        title: Text(
+          widget.isEditing ? 'Edit Order' : 'Create New Order',
+        ),
         backgroundColor: const Color(0xFF1565C0),
         foregroundColor: Colors.white,
       ),
@@ -415,8 +628,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
             );
           }
 
-          return StreamBuilder<
-              QuerySnapshot<Map<String, dynamic>>>(
+          return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: FirebaseFirestore.instance
                 .collection('products')
                 .snapshots(),
@@ -424,7 +636,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
               if (productSnapshot.connectionState ==
                   ConnectionState.waiting) {
                 return const Center(
-                    child: CircularProgressIndicator());
+                  child: CircularProgressIndicator(),
+                );
               }
 
               if (productSnapshot.hasError) {
@@ -450,6 +663,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                   : <String, dynamic>{};
 
               double total = 0;
+
               for (final product in products) {
                 final quantity = quantities[product.id] ?? 0;
                 total += productPrice(product.data()) * quantity;
@@ -468,9 +682,15 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
+
                         const SizedBox(height: 8),
+
                         DropdownButtonFormField<String>(
-                          value: selectedRetailerId,
+                          value: retailers.any(
+                            (r) => r.id == selectedRetailerId,
+                          )
+                              ? selectedRetailerId
+                              : null,
                           isExpanded: true,
                           decoration: const InputDecoration(
                             border: OutlineInputBorder(),
@@ -482,9 +702,11 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                                 data['shopName']?.toString() ?? '';
                             final name =
                                 data['name']?.toString() ?? '';
+
                             final label = shopName.isNotEmpty
                                 ? shopName
                                 : name;
+
                             return DropdownMenuItem<String>(
                               value: retailer.id,
                               child: Text(
@@ -499,19 +721,16 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                             });
                           },
                         ),
+
                         if (selectedRetailerId != null) ...[
                           const SizedBox(height: 8),
-                          Text(
-                            'Name: ${retailerData['name'] ?? ''}',
-                          ),
-                          Text(
-                            'Mobile: ${retailerData['mobile'] ?? ''}',
-                          ),
-                          Text(
-                            'Address: ${retailerData['address'] ?? ''}',
-                          ),
+                          Text('Name: ${retailerData['name'] ?? ''}'),
+                          Text('Mobile: ${retailerData['mobile'] ?? ''}'),
+                          Text('Address: ${retailerData['address'] ?? ''}'),
                         ],
+
                         const SizedBox(height: 22),
+
                         const Text(
                           'Select Products',
                           style: TextStyle(
@@ -519,7 +738,9 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
+
                         const SizedBox(height: 8),
+
                         ...products.map((product) {
                           final data = product.data();
                           final quantity =
@@ -527,8 +748,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                           final price = productPrice(data);
 
                           return Card(
-                            margin:
-                                const EdgeInsets.only(bottom: 9),
+                            margin: const EdgeInsets.only(bottom: 9),
                             child: Padding(
                               padding: const EdgeInsets.all(12),
                               child: Row(
@@ -559,6 +779,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                                       ],
                                     ),
                                   ),
+
                                   IconButton(
                                     onPressed: quantity > 0
                                         ? () {
@@ -572,6 +793,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                                       Icons.remove_circle_outline,
                                     ),
                                   ),
+
                                   Text(
                                     '$quantity',
                                     style: const TextStyle(
@@ -579,6 +801,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
+
                                   IconButton(
                                     onPressed: () {
                                       setState(() {
@@ -599,6 +822,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                       ],
                     ),
                   ),
+
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
@@ -633,7 +857,16 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                             ),
                           ],
                         ),
+
+                        if (widget.isEditing) ...[
+                          const SizedBox(height: 5),
+                          Text(
+                            'Already Paid: ${money(widget.initialData?['amountPaid'])}',
+                          ),
+                        ],
+
                         const SizedBox(height: 10),
+
                         SizedBox(
                           width: double.infinity,
                           child: ElevatedButton.icon(
@@ -679,9 +912,11 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
 
                                       ScaffoldMessenger.of(context)
                                           .showSnackBar(
-                                        const SnackBar(
+                                        SnackBar(
                                           content: Text(
-                                            'Order created successfully.',
+                                            widget.isEditing
+                                                ? 'Order updated successfully.'
+                                                : 'Order created successfully.',
                                           ),
                                           backgroundColor: Colors.green,
                                         ),
@@ -713,9 +948,17 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                                       strokeWidth: 2,
                                     ),
                                   )
-                                : const Icon(Icons.save),
+                                : Icon(
+                                    widget.isEditing
+                                        ? Icons.edit
+                                        : Icons.save,
+                                  ),
                             label: Text(
-                              saving ? 'Saving...' : 'Save Order',
+                              saving
+                                  ? 'Saving...'
+                                  : widget.isEditing
+                                      ? 'Update Order'
+                                      : 'Save Order',
                             ),
                           ),
                         ),
@@ -913,6 +1156,7 @@ class _PaymentDialogState extends State<PaymentDialog> {
                     if (!mounted) return;
 
                     Navigator.pop(context);
+
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
                         content: Text('Payment saved successfully.'),
@@ -962,8 +1206,7 @@ class PaymentHistoryDialog extends StatelessWidget {
       title: Text('Payment History - $orderNumber'),
       content: SizedBox(
         width: double.maxFinite,
-        child: StreamBuilder<
-            QuerySnapshot<Map<String, dynamic>>>(
+        child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: FirebaseFirestore.instance
               .collection('payments')
               .where('orderId', isEqualTo: orderId)
@@ -1019,6 +1262,7 @@ class PaymentHistoryDialog extends StatelessWidget {
                 final dateValue = data['createdAt'];
 
                 String dateText = 'Date pending';
+
                 if (dateValue is Timestamp) {
                   final date = dateValue.toDate();
                   dateText =
