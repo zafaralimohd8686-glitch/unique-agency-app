@@ -419,10 +419,18 @@ class RoleDashboard extends StatelessWidget {
               },
             ),
             dashboardCard(
-              context,
-              title: 'Stock Management',
-              icon: Icons.warehouse,
-              onTap: () => showComingSoon(context, 'Stock Management'),
+  context,
+  title: 'Stock Management',
+  icon: Icons.warehouse,
+  onTap: () {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const StockScreen(),
+      ),
+    );
+  },
+             
             ),
             dashboardCard(
               context,
