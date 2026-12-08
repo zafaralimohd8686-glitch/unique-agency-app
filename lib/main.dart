@@ -766,8 +766,8 @@ class ProductScreen extends StatelessWidget {
                       title: Text((data['name'] ?? '').toString()),
                       subtitle: Text(
                         'Brand: ${data['brandName'] ?? ''}\n'
-                        'MRP: 鈧�$mrp | DP: 鈧�$dp\n'
-                        'Distributor Margin: 鈧�$marginValue (${marginPercentValue}%)',
+                        'MRP: Rs. $mrp | DP: Rs. $dp\n'
+                        'Distributor Margin: Rs. $marginValue (${marginPercentValue}%)',
                       ),
                       trailing: PopupMenuButton<String>(
                         onSelected: (value) {
@@ -1053,7 +1053,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
     return InputDecorator(
       decoration: InputDecoration(
         labelText: label,
-        prefixText: '鈧� ',
+        prefixText: 'Rs. ',
         border: const OutlineInputBorder(),
         filled: true,
       ),
@@ -1175,7 +1175,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                   onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     labelText: 'MRP',
-                    prefixText: '鈧� ',
+                    prefixText: 'Rs. ',
                     border: OutlineInputBorder(),
                   ),
                   validator: validateMrp,
@@ -1233,11 +1233,11 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                       ),
                       const SizedBox(height: 8),
                       Text('Selected Margin: ${selectedMarginRate.toStringAsFixed(0)}%'),
-                      Text('DP = MRP 梅 (1 + Margin% 梅 100)'),
-                      Text('Margin Amount = MRP 鈭� DP'),
+                      Text('DP = MRP divided by (1 + Margin Rate divided by 100)'),
+                      Text('Margin Amount = MRP minus DP'),
                       const SizedBox(height: 5),
                       Text(
-                        'Example: MRP 鈧�240 at 16% gives DP 鈧�${(240 / 1.16).toStringAsFixed(2)}',
+                        'Example: MRP Rs. 240 at 16% gives DP Rs. ${(240 / 1.16).toStringAsFixed(2)}',
                         style: const TextStyle(fontSize: 12),
                       ),
                     ],
