@@ -426,7 +426,7 @@ class RoleDashboard extends StatelessWidget {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => const StockScreen(),
+        builder: (_) => StockScreen(),
       ),
     );
   },
