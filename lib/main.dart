@@ -458,9 +458,14 @@ class RoleDashboard extends StatelessWidget {
               title: 'Staff Management',
               icon: Icons.badge,
               onTap: () {
-                showComingSoon(context, 'Staff Management');
-              },
-            ),
+  Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => const StaffManagementScreen(),
+    ),
+  );
+},
+          
             dashboardCard(
               context,
               title: 'Reports',
