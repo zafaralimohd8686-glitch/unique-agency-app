@@ -48,9 +48,7 @@ class OrderManagementScreen extends StatelessWidget {
         stream: db.collection('orders').snapshots(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return Center(
-              child: Text('Error: ${snapshot.error}'),
-            );
+            return Center(child: Text('Error: ${snapshot.error}'));
           }
 
           if (!snapshot.hasData) {
@@ -107,6 +105,16 @@ class OrderManagementScreen extends StatelessWidget {
                   textValue(data['paymentStatus'], 'Unpaid');
               final assignedStaffName =
                   textValue(data['assignedStaffName'], 'Not Assigned');
+
+              final deliveryStatus =
+                  textValue(data['deliveryStatus'], '');
+
+              final isDelivered =
+                  deliveryStatus.toLowerCase() == 'delivered' ||
+                  status.toLowerCase() == 'delivered';
+
+              final isAssigned =
+                  deliveryStatus.toLowerCase() == 'assigned';
 
               final items = data['items'] is List
                   ? data['items'] as List
@@ -187,8 +195,7 @@ class OrderManagementScreen extends StatelessWidget {
                               if (value == 'status') {
                                 String selectedStatus = status;
 
-                                final newStatus =
-                                    await showDialog<String>(
+                                final newStatus = await showDialog<String>(
                                   context: context,
                                   builder: (dialogContext) {
                                     return AlertDialog(
@@ -234,7 +241,9 @@ class OrderManagementScreen extends StatelessWidget {
                                         ElevatedButton(
                                           onPressed: () =>
                                               Navigator.pop(
-                                                  dialogContext, selectedStatus),
+                                            dialogContext,
+                                            selectedStatus,
+                                          ),
                                           child: const Text('Save'),
                                         ),
                                       ],
@@ -308,26 +317,56 @@ class OrderManagementScreen extends StatelessWidget {
 
                       const SizedBox(height: 8),
 
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          onPressed: () {
-                            showDialog(
-                              context: context,
-                              builder: (_) => AssignDeliveryBoyDialog(
-                                orderId: doc.id,
-                                orderData: data,
+                      if (isDelivered)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.green.shade100,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: Colors.green.shade600,
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.check_circle,
+                                color: Colors.green,
                               ),
-                            );
-                          },
-                          icon: const Icon(Icons.delivery_dining),
-                          label: Text(
-                            assignedStaffName == 'Not Assigned'
-                                ? 'Assign Delivery Boy'
-                                : 'Change Delivery Boy',
+                              SizedBox(width: 8),
+                              Text(
+                                'DELIVERED SUCCESSFULLY',
+                                style: TextStyle(
+                                  color: Colors.green,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            onPressed: () {
+                              showDialog(
+                                context: context,
+                                builder: (_) => AssignDeliveryBoyDialog(
+                                  orderId: doc.id,
+                                  orderData: data,
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.delivery_dining),
+                            label: Text(
+                              isAssigned
+                                  ? 'Change Delivery Boy'
+                                  : 'Assign Delivery Boy',
+                            ),
                           ),
                         ),
-                      ),
 
                       const SizedBox(height: 10),
 
@@ -488,7 +527,22 @@ class _AssignDeliveryBoyDialogState
     setState(() => saving = true);
 
     try {
-      await db.collection('orders').doc(widget.orderId).update({
+      final orderRef = db.collection('orders').doc(widget.orderId);
+      final latestOrder = await orderRef.get();
+
+      if (!latestOrder.exists) {
+        throw Exception('Order not found');
+      }
+
+      final latestData = latestOrder.data()!;
+
+      if (textValue(latestData['deliveryStatus']).toLowerCase() ==
+              'delivered' ||
+          textValue(latestData['status']).toLowerCase() == 'delivered') {
+        throw Exception('Delivered order cannot be reassigned');
+      }
+
+      await orderRef.update({
         'assignedStaffId': staffId,
         'assignedStaffName': staffName,
         'assignedAt': FieldValue.serverTimestamp(),
@@ -584,50 +638,37 @@ class _AssignDeliveryBoyDialogState
         ElevatedButton(
           onPressed: saving || selectedStaffId == null
               ? null
-              : () {
-                  final selectedDoc = staffDocumentReference(
-                    selectedStaffId!,
-                  );
+              : () async {
+                  final selectedDoc = await db
+                      .collection('users')
+                      .doc(selectedStaffId!)
+                      .get();
 
-                  selectedDoc.get().then((doc) {
-                    if (!doc.exists || !mounted) return;
+                  if (!mounted) return;
 
-                    final data = doc.data() as Map<String, dynamic>;
+                  if (!selectedDoc.exists) return;
 
-                    if (data['active'] != true ||
-                        data['role'] != 'delivery_boy') {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('This Delivery Boy is not active'),
-                        ),
-                      );
-                      return;
-                    }
+                  final data = selectedDoc.data()!;
 
-                    assignStaff(
-                      doc.id,
-                      textValue(data['name'], 'Delivery Boy'),
-                    );
-                  }).catchError((error) {
-                    if (!mounted) return;
-
+                  if (data['active'] != true ||
+                      data['role'] != 'delivery_boy') {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Error: $error'),
+                      const SnackBar(
+                        content: Text('This Delivery Boy is not active'),
                       ),
                     );
-                  });
+                    return;
+                  }
+
+                  await assignStaff(
+                    selectedDoc.id,
+                    textValue(data['name'], 'Delivery Boy'),
+                  );
                 },
           child: Text(saving ? 'Assigning...' : 'Assign Order'),
         ),
       ],
     );
-  }
-
-  DocumentReference<Map<String, dynamic>> staffDocumentReference(
-    String staffId,
-  ) {
-    return db.collection('users').doc(staffId);
   }
 }
 
@@ -831,7 +872,6 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                           ),
                         ),
                         const SizedBox(height: 8),
-
                         DropdownButtonFormField<String>(
                           value: selectedRetailerId,
                           isExpanded: true,
@@ -866,9 +906,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                             });
                           },
                         ),
-
                         const SizedBox(height: 22),
-
                         const Text(
                           'Select Products and Quantity',
                           style: TextStyle(
@@ -876,15 +914,12 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-
                         const SizedBox(height: 8),
-
                         if (_products.isEmpty)
                           const Padding(
                             padding: EdgeInsets.all(20),
                             child: Text('No products available'),
                           ),
-
                         ..._products.entries.map((entry) {
                           final id = entry.key;
                           final product = entry.value;
@@ -954,7 +989,6 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                       ],
                     ),
                   ),
-
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
@@ -1071,7 +1105,6 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
       });
 
       if (mounted) Navigator.pop(context);
-
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1259,7 +1292,6 @@ class _PaymentDialogState extends State<PaymentDialog> {
       });
 
       if (mounted) Navigator.pop(context);
-
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
