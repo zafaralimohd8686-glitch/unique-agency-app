@@ -22,6 +22,11 @@ const List<double> marginOptions = [
   21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
 ];
 
+const Color primaryBlue = Color(0xFF1769E8);
+const Color darkBlue = Color(0xFF0846A8);
+const Color orangeColor = Color(0xFFFF8A00);
+const Color pageBackground = Color(0xFFF4F7FC);
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
@@ -37,8 +42,54 @@ class UniqueAgencyApp extends StatelessWidget {
       title: 'Unique Agency FMCG',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
         useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: primaryBlue,
+          primary: primaryBlue,
+          secondary: orangeColor,
+          surface: Colors.white,
+        ),
+        scaffoldBackgroundColor: pageBackground,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: primaryBlue,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          centerTitle: false,
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: primaryBlue,
+            foregroundColor: Colors.white,
+            elevation: 3,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 22,
+              vertical: 14,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: const Color(0xFFF7F9FE),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(13),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(13),
+            borderSide: const BorderSide(
+              color: Color(0xFFDCE5F2),
+            ),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(13),
+            borderSide: const BorderSide(
+              color: primaryBlue,
+              width: 1.5,
+            ),
+          ),
+        ),
       ),
       home: const AuthCheck(),
     );
@@ -109,7 +160,9 @@ class LoadingScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Scaffold(
-      body: Center(child: CircularProgressIndicator()),
+      body: Center(
+        child: CircularProgressIndicator(color: primaryBlue),
+      ),
     );
   }
 }
@@ -165,7 +218,7 @@ class AccessDeniedScreen extends StatelessWidget {
 }
 
 // --------------------------------------------------
-// MOBILE NUMBER + PASSWORD LOGIN
+// ADMIN LOGIN
 // --------------------------------------------------
 
 class PhoneLoginScreen extends StatefulWidget {
@@ -241,37 +294,79 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
+      body: Container(
+        width: double.infinity,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              darkBlue,
+              primaryBlue,
+              Color(0xFF65ACFF),
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Container(
+              padding: const EdgeInsets.all(25),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(25),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.18),
+                    blurRadius: 25,
+                    offset: const Offset(0, 12),
+                  ),
+                ],
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
-                    Icons.store,
-                    size: 65,
-                    color: Colors.blue,
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [darkBlue, primaryBlue],
+                      ),
+                      borderRadius: BorderRadius.circular(22),
+                      boxShadow: [
+                        BoxShadow(
+                          color: primaryBlue.withValues(alpha: 0.3),
+                          blurRadius: 15,
+                          offset: const Offset(0, 7),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.storefront_rounded,
+                      size: 55,
+                      color: Colors.white,
+                    ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 18),
                   const Text(
                     'UNIQUE AGENCY',
                     style: TextStyle(
-                      fontSize: 24,
+                      fontSize: 25,
                       fontWeight: FontWeight.bold,
+                      color: darkBlue,
                     ),
                   ),
-                  const Text('FMCG Distribution App'),
-                  const SizedBox(height: 28),
+                  const Text(
+                    'FMCG Distribution Admin',
+                    style: TextStyle(color: Colors.black54),
+                  ),
+                  const SizedBox(height: 30),
                   TextField(
                     controller: phoneController,
                     keyboardType: TextInputType.phone,
                     decoration: const InputDecoration(
                       labelText: 'Admin Mobile Number',
                       prefixIcon: Icon(Icons.phone),
-                      border: OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 15),
@@ -281,7 +376,6 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                     decoration: InputDecoration(
                       labelText: 'Password',
                       prefixIcon: const Icon(Icons.lock),
-                      border: const OutlineInputBorder(),
                       suffixIcon: IconButton(
                         onPressed: () {
                           setState(() {
@@ -304,14 +398,21 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                       textAlign: TextAlign.center,
                     ),
                   ],
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 22),
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
                       onPressed: loading ? null : login,
                       child: loading
-                          ? const CircularProgressIndicator()
-                          : const Text('Login'),
+                          ? const CircularProgressIndicator(
+                              color: Colors.white,
+                            )
+                          : const Text(
+                              'LOGIN',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                     ),
                   ),
                 ],
@@ -325,39 +426,177 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
 }
 
 // --------------------------------------------------
-// ADMIN DASHBOARD
+// PREMIUM ADMIN DASHBOARD
 // --------------------------------------------------
 
 class RoleDashboard extends StatelessWidget {
   const RoleDashboard({super.key});
 
+  Widget statCard({
+    required String title,
+    required IconData icon,
+    required Color color,
+    required String collection,
+  }) {
+    return Expanded(
+      child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection(collection)
+            .snapshots(),
+        builder: (context, snapshot) {
+          final count = snapshot.hasData
+              ? snapshot.data!.docs.length.toString()
+              : '...';
+
+          return Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              boxShadow: [
+                BoxShadow(
+                  color: color.withValues(alpha: 0.13),
+                  blurRadius: 13,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, color: color, size: 23),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  count,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF172B4D),
+                  ),
+                ),
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Colors.black54,
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget dashboardCard(
     BuildContext context, {
     required String title,
+    required String subtitle,
     required IconData icon,
+    required Color color,
     required VoidCallback onTap,
   }) {
-    return Card(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 42, color: Colors.blue),
-              const SizedBox(height: 12),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                ),
-              ),
-            ],
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(21),
+      child: Container(
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(21),
+          border: Border.all(
+            color: color.withValues(alpha: 0.12),
           ),
+          boxShadow: [
+            BoxShadow(
+              color: color.withValues(alpha: 0.13),
+              blurRadius: 15,
+              offset: const Offset(0, 7),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 53,
+              height: 53,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    color,
+                    color.withValues(alpha: 0.65),
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(17),
+                boxShadow: [
+                  BoxShadow(
+                    color: color.withValues(alpha: 0.30),
+                    blurRadius: 10,
+                    offset: const Offset(0, 5),
+                  ),
+                ],
+              ),
+              child: Icon(
+                icon,
+                color: Colors.white,
+                size: 28,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF172B4D),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11,
+                color: Colors.black54,
+              ),
+            ),
+            const SizedBox(height: 9),
+            Row(
+              children: [
+                Text(
+                  'Open',
+                  style: TextStyle(
+                    color: color,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 15,
+                  color: color,
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -366,107 +605,310 @@ class RoleDashboard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Unique Agency FMCG'),
-        actions: [
-          IconButton(
-            tooltip: 'Logout',
-            onPressed: () => FirebaseAuth.instance.signOut(),
-            icon: const Icon(Icons.logout),
-          ),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(12),
-        child: GridView.count(
-          crossAxisCount: 2,
-          childAspectRatio: 1.15,
-          children: [
-            dashboardCard(
-              context,
-              title: 'Product Management',
-              icon: Icons.inventory_2,
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const ProductScreen(),
+      body: SafeArea(
+        child: CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 25),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Color(0xFF073B91),
+                      Color(0xFF1769E8),
+                      Color(0xFF54A4FF),
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
                   ),
-                );
-              },
-            ),
-            dashboardCard(
-              context,
-              title: 'Brand Management',
-              icon: Icons.business,
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const BrandScreen(),
+                  borderRadius: BorderRadius.vertical(
+                    bottom: Radius.circular(30),
                   ),
-                );
-              },
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(11),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(15),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.25),
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.storefront_rounded,
+                            color: Colors.white,
+                            size: 29,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'UNIQUE AGENCY',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 1,
+                                ),
+                              ),
+                              Text(
+                                'FMCG Distribution • Admin Panel',
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Logout',
+                          onPressed: () =>
+                              FirebaseAuth.instance.signOut(),
+                          icon: const Icon(
+                            Icons.logout_rounded,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 25),
+                    const Text(
+                      'Welcome Back, Admin 👋',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 23,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Manage your business from one place.',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(15),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.25),
+                        ),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(
+                            Icons.dashboard_customize_rounded,
+                            color: Colors.white,
+                            size: 27,
+                          ),
+                          SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'Your Business Control Center',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            Icons.arrow_forward_ios,
+                            color: Colors.white,
+                            size: 15,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            dashboardCard(
-              context,
-              title: 'Stock Management',
-              icon: Icons.warehouse,
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => StockScreen(),
-                  ),
-                );
-              },
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 22, 16, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Business Overview',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF172B4D),
+                      ),
+                    ),
+                    const SizedBox(height: 13),
+                    Row(
+                      children: [
+                        statCard(
+                          title: 'Products',
+                          icon: Icons.inventory_2_rounded,
+                          color: primaryBlue,
+                          collection: 'products',
+                        ),
+                        const SizedBox(width: 10),
+                        statCard(
+                          title: 'Brands',
+                          icon: Icons.business_rounded,
+                          color: orangeColor,
+                          collection: 'brands',
+                        ),
+                        const SizedBox(width: 10),
+                        statCard(
+                          title: 'Retailers',
+                          icon: Icons.people_alt_rounded,
+                          color: const Color(0xFF159D75),
+                          collection: 'retailers',
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 22),
+                    const Text(
+                      'Management Services',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF172B4D),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Select a section to manage your agency',
+                      style: TextStyle(
+                        color: Colors.black54,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            dashboardCard(
-              context,
-              title: 'Retailers',
-              icon: Icons.people,
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => RetailerScreen(),
-                  ),
-                );
-              },
-            ),
-            dashboardCard(
-              context,
-              title: 'Orders',
-              icon: Icons.shopping_cart,
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const OrderManagementScreen(),
-                  ),
-                );
-              },
-            ),
-            dashboardCard(
-              context,
-              title: 'Staff Management',
-              icon: Icons.badge,
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const StaffManagementScreen(),
-                  ),
-                );
-              },
-            ),
-            dashboardCard(
-              context,
-              title: 'Reports',
-              icon: Icons.bar_chart,
-              onTap: () {
-                showComingSoon(context, 'Reports');
-              },
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 25),
+              sliver: SliverLayoutBuilder(
+                builder: (context, constraints) {
+                  final columns =
+                      constraints.crossAxisExtent > 600 ? 3 : 2;
+
+                  return SliverGrid(
+                    gridDelegate:
+                        SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      crossAxisSpacing: 13,
+                      mainAxisSpacing: 13,
+                      childAspectRatio: 0.95,
+                    ),
+                    delegate: SliverChildListDelegate([
+                      dashboardCard(
+                        context,
+                        title: 'Products',
+                        subtitle: 'Manage products',
+                        icon: Icons.inventory_2_rounded,
+                        color: primaryBlue,
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const ProductScreen(),
+                          ),
+                        ),
+                      ),
+                      dashboardCard(
+                        context,
+                        title: 'Brands',
+                        subtitle: 'Manage brands',
+                        icon: Icons.business_rounded,
+                        color: orangeColor,
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const BrandScreen(),
+                          ),
+                        ),
+                      ),
+                      dashboardCard(
+                        context,
+                        title: 'Stock',
+                        subtitle: 'Stock management',
+                        icon: Icons.warehouse_rounded,
+                        color: const Color(0xFF159D75),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => StockScreen(),
+                          ),
+                        ),
+                      ),
+                      dashboardCard(
+                        context,
+                        title: 'Retailers',
+                        subtitle: 'Retailer details',
+                        icon: Icons.people_alt_rounded,
+                        color: const Color(0xFF7655D9),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => RetailerScreen(),
+                          ),
+                        ),
+                      ),
+                      dashboardCard(
+                        context,
+                        title: 'Orders',
+                        subtitle: 'Order management',
+                        icon: Icons.shopping_cart_rounded,
+                        color: const Color(0xFFE65C75),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                const OrderManagementScreen(),
+                          ),
+                        ),
+                      ),
+                      dashboardCard(
+                        context,
+                        title: 'Staff',
+                        subtitle: 'Manage team',
+                        icon: Icons.badge_rounded,
+                        color: const Color(0xFF008CBA),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                const StaffManagementScreen(),
+                          ),
+                        ),
+                      ),
+                      dashboardCard(
+                        context,
+                        title: 'Reports',
+                        subtitle: 'Business reports',
+                        icon: Icons.analytics_rounded,
+                        color: orangeColor,
+                        onTap: () => showComingSoon(
+                          context,
+                          'Reports',
+                        ),
+                      ),
+                    ]),
+                  );
+                },
+              ),
             ),
           ],
         ),
@@ -571,7 +1013,11 @@ class BrandScreen extends StatelessWidget {
               return Card(
                 child: ListTile(
                   leading: const CircleAvatar(
-                    child: Icon(Icons.business),
+                    backgroundColor: Color(0xFFEAF1FF),
+                    child: Icon(
+                      Icons.business,
+                      color: primaryBlue,
+                    ),
                   ),
                   title: Text(name),
                   trailing: PopupMenuButton<String>(
@@ -605,6 +1051,8 @@ class BrandScreen extends StatelessWidget {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => openBrandDialog(context),
+        backgroundColor: primaryBlue,
+        foregroundColor: Colors.white,
         icon: const Icon(Icons.add),
         label: const Text('Add Brand'),
       ),
@@ -693,7 +1141,6 @@ class _BrandFormDialogState extends State<BrandFormDialog> {
           controller: nameController,
           decoration: const InputDecoration(
             labelText: 'Brand Name',
-            border: OutlineInputBorder(),
           ),
           validator: (value) {
             if (value == null || value.trim().isEmpty) {
@@ -933,6 +1380,8 @@ class ProductScreen extends StatelessWidget {
 
           openProductDialog(context, brandSnapshot.docs);
         },
+        backgroundColor: primaryBlue,
+        foregroundColor: Colors.white,
         icon: const Icon(Icons.add),
         label: const Text('Add Product'),
       ),
@@ -1231,8 +1680,6 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       decoration: InputDecoration(
         labelText: label,
         prefixText: 'Rs. ',
-        border: const OutlineInputBorder(),
-        filled: true,
       ),
       child: Text(
         amount.toStringAsFixed(2),
@@ -1322,7 +1769,6 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                   controller: nameController,
                   decoration: const InputDecoration(
                     labelText: 'Product Name',
-                    border: OutlineInputBorder(),
                   ),
                   validator: (value) {
                     if (value == null ||
@@ -1338,7 +1784,6 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Select Brand',
-                    border: OutlineInputBorder(),
                   ),
                   items: widget.brands.map((brand) {
                     final brandName =
@@ -1378,7 +1823,6 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                   decoration: const InputDecoration(
                     labelText: 'MRP',
                     prefixText: 'Rs. ',
-                    border: OutlineInputBorder(),
                   ),
                   validator: validateMrp,
                 ),
@@ -1388,7 +1832,6 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Distributor Margin (%)',
-                    border: OutlineInputBorder(),
                   ),
                   items: marginOptions.map((rate) {
                     return DropdownMenuItem<double>(
@@ -1423,10 +1866,10 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: Colors.blue.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(10),
+                    color: primaryBlue.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: Colors.blue.withValues(alpha: 0.3),
+                      color: primaryBlue.withValues(alpha: 0.25),
                     ),
                   ),
                   child: Column(
@@ -1466,7 +1909,6 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                   maxLines: 3,
                   decoration: const InputDecoration(
                     labelText: 'Product Description',
-                    border: OutlineInputBorder(),
                   ),
                 ),
                 if (uploading) ...[
