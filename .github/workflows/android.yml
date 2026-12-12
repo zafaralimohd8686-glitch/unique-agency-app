@@ -33,7 +33,7 @@ jobs:
       - name: Generate Android Project
         run: flutter create --platforms=android --org com.uniqueagency --project-name app .
 
-      - name: Configure Thermal Printer Android
+      - name: Configure Thermal Printer and GPS Permissions
         run: |
           python3 - <<'PY'
           import re
@@ -74,6 +74,7 @@ jobs:
               print("Minimum SDK set to 24")
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")
+
           if not manifest.exists():
               raise SystemExit("AndroidManifest.xml not found")
 
@@ -84,12 +85,13 @@ jobs:
               '<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />',
               '<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />',
               '<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />',
-              '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />',
-              '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="28" />'
+              '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+              '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />'
           ]
 
           for permission in permissions:
               name = re.search(r'android:name="([^"]+)"', permission).group(1)
+
               if name not in xml:
                   xml = re.sub(
                       r'(<manifest\b[^>]*>)',
@@ -111,16 +113,19 @@ jobs:
               xml = xml.replace("</application>", receiver + "\n    </application>")
 
           manifest.write_text(xml)
-          print("Bluetooth and USB printer configuration completed")
+
+          print("Bluetooth, USB printer and GPS permissions configured successfully")
           PY
 
       - name: Disable Broken Android Lint Tasks
         run: |
           FILE=$(find android -maxdepth 1 -type f \( -name "build.gradle" -o -name "build.gradle.kts" \) | head -n 1)
+
           if [ -z "$FILE" ]; then
             echo "Android root Gradle file not found"
             exit 1
           fi
+
           cat >> "$FILE" <<'EOF'
 
           allprojects {
@@ -131,6 +136,7 @@ jobs:
               }
           }
           EOF
+
           echo "Disabled lintVital tasks in $FILE"
 
       - name: Configure Firebase
