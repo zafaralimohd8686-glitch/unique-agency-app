@@ -8,6 +8,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
+import 'package:geolocator/geolocator.dart';
 
 import 'stock_screen.dart';
 import 'retailer_screen.dart';
@@ -96,9 +97,7 @@ class UniqueAgencyApp extends StatelessWidget {
   }
 }
 
-// --------------------------------------------------
 // AUTH CHECK
-// --------------------------------------------------
 
 class AuthCheck extends StatelessWidget {
   const AuthCheck({super.key});
@@ -217,9 +216,7 @@ class AccessDeniedScreen extends StatelessWidget {
   }
 }
 
-// --------------------------------------------------
 // ADMIN LOGIN
-// --------------------------------------------------
 
 class PhoneLoginScreen extends StatefulWidget {
   const PhoneLoginScreen({super.key});
@@ -229,10 +226,7 @@ class PhoneLoginScreen extends StatefulWidget {
 }
 
 class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
-  final phoneController = TextEditingController(
-    text: '8686999094',
-  );
-
+  final phoneController = TextEditingController(text: '8686999094');
   final passwordController = TextEditingController();
 
   bool loading = false;
@@ -251,16 +245,12 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
     final password = passwordController.text;
 
     if (phone != '8686999094') {
-      setState(() {
-        errorMessage = 'Invalid Admin Mobile Number.';
-      });
+      setState(() => errorMessage = 'Invalid Admin Mobile Number.');
       return;
     }
 
     if (password.isEmpty) {
-      setState(() {
-        errorMessage = 'Please enter your password.';
-      });
+      setState(() => errorMessage = 'Please enter your password.');
       return;
     }
 
@@ -276,14 +266,12 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
       );
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
-
       setState(() {
         loading = false;
         errorMessage = e.message ?? 'Login failed.';
       });
     } catch (e) {
       if (!mounted) return;
-
       setState(() {
         loading = false;
         errorMessage = e.toString();
@@ -298,11 +286,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
         width: double.infinity,
         decoration: const BoxDecoration(
           gradient: LinearGradient(
-            colors: [
-              darkBlue,
-              primaryBlue,
-              Color(0xFF65ACFF),
-            ],
+            colors: [darkBlue, primaryBlue, Color(0xFF65ACFF)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
@@ -333,13 +317,6 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                         colors: [darkBlue, primaryBlue],
                       ),
                       borderRadius: BorderRadius.circular(22),
-                      boxShadow: [
-                        BoxShadow(
-                          color: primaryBlue.withValues(alpha: 0.3),
-                          blurRadius: 15,
-                          offset: const Offset(0, 7),
-                        ),
-                      ],
                     ),
                     child: const Icon(
                       Icons.storefront_rounded,
@@ -378,9 +355,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                       prefixIcon: const Icon(Icons.lock),
                       suffixIcon: IconButton(
                         onPressed: () {
-                          setState(() {
-                            hidePassword = !hidePassword;
-                          });
+                          setState(() => hidePassword = !hidePassword);
                         },
                         icon: Icon(
                           hidePassword
@@ -409,9 +384,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                             )
                           : const Text(
                               'LOGIN',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                              ),
+                              style: TextStyle(fontWeight: FontWeight.bold),
                             ),
                     ),
                   ),
@@ -425,9 +398,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
   }
 }
 
-// --------------------------------------------------
-// PREMIUM ADMIN DASHBOARD
-// --------------------------------------------------
+// ADMIN DASHBOARD
 
 class RoleDashboard extends StatelessWidget {
   const RoleDashboard({super.key});
@@ -440,9 +411,7 @@ class RoleDashboard extends StatelessWidget {
   }) {
     return Expanded(
       child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance
-            .collection(collection)
-            .snapshots(),
+        stream: FirebaseFirestore.instance.collection(collection).snapshots(),
         builder: (context, snapshot) {
           final count = snapshot.hasData
               ? snapshot.data!.docs.length.toString()
@@ -514,9 +483,7 @@ class RoleDashboard extends StatelessWidget {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(21),
-          border: Border.all(
-            color: color.withValues(alpha: 0.12),
-          ),
+          border: Border.all(color: color.withValues(alpha: 0.12)),
           boxShadow: [
             BoxShadow(
               color: color.withValues(alpha: 0.13),
@@ -534,27 +501,11 @@ class RoleDashboard extends StatelessWidget {
               height: 53,
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  colors: [
-                    color,
-                    color.withValues(alpha: 0.65),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+                  colors: [color, color.withValues(alpha: 0.65)],
                 ),
                 borderRadius: BorderRadius.circular(17),
-                boxShadow: [
-                  BoxShadow(
-                    color: color.withValues(alpha: 0.30),
-                    blurRadius: 10,
-                    offset: const Offset(0, 5),
-                  ),
-                ],
               ),
-              child: Icon(
-                icon,
-                color: Colors.white,
-                size: 28,
-              ),
+              child: Icon(icon, color: Colors.white, size: 28),
             ),
             const SizedBox(height: 14),
             Text(
@@ -572,10 +523,7 @@ class RoleDashboard extends StatelessWidget {
               subtitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 11,
-                color: Colors.black54,
-              ),
+              style: const TextStyle(fontSize: 11, color: Colors.black54),
             ),
             const SizedBox(height: 9),
             Row(
@@ -589,11 +537,7 @@ class RoleDashboard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 5),
-                Icon(
-                  Icons.arrow_forward_rounded,
-                  size: 15,
-                  color: color,
-                ),
+                Icon(Icons.arrow_forward_rounded, size: 15, color: color),
               ],
             ),
           ],
@@ -671,8 +615,7 @@ class RoleDashboard extends StatelessWidget {
                         ),
                         IconButton(
                           tooltip: 'Logout',
-                          onPressed: () =>
-                              FirebaseAuth.instance.signOut(),
+                          onPressed: () => FirebaseAuth.instance.signOut(),
                           icon: const Icon(
                             Icons.logout_rounded,
                             color: Colors.white,
@@ -692,10 +635,7 @@ class RoleDashboard extends StatelessWidget {
                     const SizedBox(height: 6),
                     const Text(
                       'Manage your business from one place.',
-                      style: TextStyle(
-                        color: Colors.white70,
-                        fontSize: 13,
-                      ),
+                      style: TextStyle(color: Colors.white70, fontSize: 13),
                     ),
                     const SizedBox(height: 20),
                     Container(
@@ -789,10 +729,7 @@ class RoleDashboard extends StatelessWidget {
                     const SizedBox(height: 4),
                     const Text(
                       'Select a section to manage your agency',
-                      style: TextStyle(
-                        color: Colors.black54,
-                        fontSize: 12,
-                      ),
+                      style: TextStyle(color: Colors.black54, fontSize: 12),
                     ),
                   ],
                 ),
@@ -848,9 +785,7 @@ class RoleDashboard extends StatelessWidget {
                         color: const Color(0xFF159D75),
                         onTap: () => Navigator.push(
                           context,
-                          MaterialPageRoute(
-                            builder: (_) => StockScreen(),
-                          ),
+                          MaterialPageRoute(builder: (_) => StockScreen()),
                         ),
                       ),
                       dashboardCard(
@@ -861,9 +796,7 @@ class RoleDashboard extends StatelessWidget {
                         color: const Color(0xFF7655D9),
                         onTap: () => Navigator.push(
                           context,
-                          MaterialPageRoute(
-                            builder: (_) => RetailerScreen(),
-                          ),
+                          MaterialPageRoute(builder: (_) => RetailerScreen()),
                         ),
                       ),
                       dashboardCard(
@@ -875,8 +808,7 @@ class RoleDashboard extends StatelessWidget {
                         onTap: () => Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (_) =>
-                                const OrderManagementScreen(),
+                            builder: (_) => const OrderManagementScreen(),
                           ),
                         ),
                       ),
@@ -889,8 +821,35 @@ class RoleDashboard extends StatelessWidget {
                         onTap: () => Navigator.push(
                           context,
                           MaterialPageRoute(
+                            builder: (_) => const StaffManagementScreen(),
+                          ),
+                        ),
+                      ),
+                      dashboardCard(
+                        context,
+                        title: 'Attendance & GPS',
+                        subtitle: 'Staff attendance',
+                        icon: Icons.location_on_rounded,
+                        color: const Color(0xFF159D75),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
                             builder: (_) =>
-                                const StaffManagementScreen(),
+                                const AttendanceManagementScreen(),
+                          ),
+                        ),
+                      ),
+                      dashboardCard(
+                        context,
+                        title: 'Leave Management',
+                        subtitle: 'Approve staff leave',
+                        icon: Icons.event_available_rounded,
+                        color: const Color(0xFF7655D9),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                const AttendanceManagementScreen(),
                           ),
                         ),
                       ),
@@ -900,10 +859,7 @@ class RoleDashboard extends StatelessWidget {
                         subtitle: 'Business reports',
                         icon: Icons.analytics_rounded,
                         color: orangeColor,
-                        onTap: () => showComingSoon(
-                          context,
-                          'Reports',
-                        ),
+                        onTap: () => showComingSoon(context, 'Reports'),
                       ),
                     ]),
                   );
@@ -925,9 +881,7 @@ void showComingSoon(BuildContext context, String feature) {
   );
 }
 
-// --------------------------------------------------
 // BRAND MANAGEMENT
-// --------------------------------------------------
 
 class BrandScreen extends StatelessWidget {
   const BrandScreen({super.key});
@@ -951,9 +905,7 @@ class BrandScreen extends StatelessWidget {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete Brand?'),
-        content: const Text(
-          'Are you sure you want to delete this brand?',
-        ),
+        content: const Text('Are you sure you want to delete this brand?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -990,17 +942,13 @@ class BrandScreen extends StatelessWidget {
           }
 
           if (!snapshot.hasData) {
-            return const Center(
-              child: CircularProgressIndicator(),
-            );
+            return const Center(child: CircularProgressIndicator());
           }
 
           final brands = snapshot.data!.docs;
 
           if (brands.isEmpty) {
-            return const Center(
-              child: Text('No brands added yet.'),
-            );
+            return const Center(child: Text('No brands added yet.'));
           }
 
           return ListView.builder(
@@ -1014,10 +962,7 @@ class BrandScreen extends StatelessWidget {
                 child: ListTile(
                   leading: const CircleAvatar(
                     backgroundColor: Color(0xFFEAF1FF),
-                    child: Icon(
-                      Icons.business,
-                      color: primaryBlue,
-                    ),
+                    child: Icon(Icons.business, color: primaryBlue),
                   ),
                   title: Text(name),
                   trailing: PopupMenuButton<String>(
@@ -1033,14 +978,8 @@ class BrandScreen extends StatelessWidget {
                       }
                     },
                     itemBuilder: (_) => const [
-                      PopupMenuItem(
-                        value: 'edit',
-                        child: Text('Edit'),
-                      ),
-                      PopupMenuItem(
-                        value: 'delete',
-                        child: Text('Delete'),
-                      ),
+                      PopupMenuItem(value: 'edit', child: Text('Edit')),
+                      PopupMenuItem(value: 'delete', child: Text('Delete')),
                     ],
                   ),
                 ),
@@ -1064,11 +1003,7 @@ class BrandFormDialog extends StatefulWidget {
   final String? brandId;
   final String? oldName;
 
-  const BrandFormDialog({
-    super.key,
-    this.brandId,
-    this.oldName,
-  });
+  const BrandFormDialog({super.key, this.brandId, this.oldName});
 
   @override
   State<BrandFormDialog> createState() => _BrandFormDialogState();
@@ -1082,9 +1017,7 @@ class _BrandFormDialogState extends State<BrandFormDialog> {
   @override
   void initState() {
     super.initState();
-    nameController = TextEditingController(
-      text: widget.oldName ?? '',
-    );
+    nameController = TextEditingController(text: widget.oldName ?? '');
   }
 
   @override
@@ -1120,9 +1053,7 @@ class _BrandFormDialogState extends State<BrandFormDialog> {
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
-
       setState(() => saving = false);
-
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Error: $e')),
       );
@@ -1132,16 +1063,12 @@ class _BrandFormDialogState extends State<BrandFormDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(
-        widget.brandId == null ? 'Add Brand' : 'Edit Brand',
-      ),
+      title: Text(widget.brandId == null ? 'Add Brand' : 'Edit Brand'),
       content: Form(
         key: formKey,
         child: TextFormField(
           controller: nameController,
-          decoration: const InputDecoration(
-            labelText: 'Brand Name',
-          ),
+          decoration: const InputDecoration(labelText: 'Brand Name'),
           validator: (value) {
             if (value == null || value.trim().isEmpty) {
               return 'Please enter brand name.';
@@ -1166,9 +1093,7 @@ class _BrandFormDialogState extends State<BrandFormDialog> {
   }
 }
 
-// --------------------------------------------------
 // PRODUCT MANAGEMENT
-// --------------------------------------------------
 
 class ProductScreen extends StatelessWidget {
   const ProductScreen({super.key});
@@ -1189,10 +1114,7 @@ class ProductScreen extends StatelessWidget {
     );
   }
 
-  Future<void> deleteProduct(
-    BuildContext context,
-    String id,
-  ) async {
+  Future<void> deleteProduct(BuildContext context, String id) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -1223,9 +1145,7 @@ class ProductScreen extends StatelessWidget {
 
   Widget productImage(String? imageUrl) {
     if (imageUrl == null || imageUrl.isEmpty) {
-      return const CircleAvatar(
-        child: Icon(Icons.inventory_2),
-      );
+      return const CircleAvatar(child: Icon(Icons.inventory_2));
     }
 
     return ClipRRect(
@@ -1257,15 +1177,11 @@ class ProductScreen extends StatelessWidget {
             .snapshots(),
         builder: (context, brandSnapshot) {
           if (brandSnapshot.hasError) {
-            return Center(
-              child: Text('Error: ${brandSnapshot.error}'),
-            );
+            return Center(child: Text('Error: ${brandSnapshot.error}'));
           }
 
           if (!brandSnapshot.hasData) {
-            return const Center(
-              child: CircularProgressIndicator(),
-            );
+            return const Center(child: CircularProgressIndicator());
           }
 
           final brands = brandSnapshot.data!.docs;
@@ -1277,15 +1193,11 @@ class ProductScreen extends StatelessWidget {
                 .snapshots(),
             builder: (context, productSnapshot) {
               if (productSnapshot.hasError) {
-                return Center(
-                  child: Text('Error: ${productSnapshot.error}'),
-                );
+                return Center(child: Text('Error: ${productSnapshot.error}'));
               }
 
               if (!productSnapshot.hasData) {
-                return const Center(
-                  child: CircularProgressIndicator(),
-                );
+                return const Center(child: CircularProgressIndicator());
               }
 
               final products = productSnapshot.data!.docs;
@@ -1309,19 +1221,13 @@ class ProductScreen extends StatelessWidget {
                       0;
                   final marginValue = data['margin'] ?? 0;
                   final marginPercentValue =
-                      data['marginRate'] ??
-                      data['marginPercent'] ??
-                      0;
+                      data['marginRate'] ?? data['marginPercent'] ?? 0;
 
                   return Card(
                     child: ListTile(
                       isThreeLine: true,
-                      leading: productImage(
-                        data['imageUrl']?.toString(),
-                      ),
-                      title: Text(
-                        (data['name'] ?? '').toString(),
-                      ),
+                      leading: productImage(data['imageUrl']?.toString()),
+                      title: Text((data['name'] ?? '').toString()),
                       subtitle: Text(
                         'Brand: ${data['brandName'] ?? ''}\n'
                         'MRP: Rs. $mrp | DP: Rs. $dp\n'
@@ -1342,10 +1248,7 @@ class ProductScreen extends StatelessWidget {
                           }
                         },
                         itemBuilder: (_) => const [
-                          PopupMenuItem(
-                            value: 'edit',
-                            child: Text('Edit'),
-                          ),
+                          PopupMenuItem(value: 'edit', child: Text('Edit')),
                           PopupMenuItem(
                             value: 'delete',
                             child: Text('Delete'),
@@ -1371,9 +1274,7 @@ class ProductScreen extends StatelessWidget {
 
           if (brandSnapshot.docs.isEmpty) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Please add a brand first.'),
-              ),
+              const SnackBar(content: Text('Please add a brand first.')),
             );
             return;
           }
@@ -1389,9 +1290,7 @@ class ProductScreen extends StatelessWidget {
   }
 }
 
-// --------------------------------------------------
-// PRODUCT FORM - MRP + MARGIN RATE
-// --------------------------------------------------
+// PRODUCT FORM
 
 class ProductFormDialog extends StatefulWidget {
   final List<QueryDocumentSnapshot<Map<String, dynamic>>> brands;
@@ -1406,8 +1305,7 @@ class ProductFormDialog extends StatefulWidget {
   });
 
   @override
-  State<ProductFormDialog> createState() =>
-      _ProductFormDialogState();
+  State<ProductFormDialog> createState() => _ProductFormDialogState();
 }
 
 class _ProductFormDialogState extends State<ProductFormDialog> {
@@ -1426,8 +1324,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
   bool saving = false;
   bool uploading = false;
 
-  double get mrp =>
-      double.tryParse(mrpController.text.trim()) ?? 0;
+  double get mrp => double.tryParse(mrpController.text.trim()) ?? 0;
 
   double get dp {
     if (mrp <= 0) return 0;
@@ -1436,11 +1333,8 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
 
   double get marginAmount => mrp - dp;
 
-  double get roundedDp =>
-      double.parse(dp.toStringAsFixed(2));
-
-  double get roundedMargin =>
-      double.parse(marginAmount.toStringAsFixed(2));
+  double get roundedDp => double.parse(dp.toStringAsFixed(2));
+  double get roundedMargin => double.parse(marginAmount.toStringAsFixed(2));
 
   double nearestAllowedMargin(double value) {
     var nearest = marginOptions.first;
@@ -1448,13 +1342,11 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
 
     for (final option in marginOptions) {
       final difference = (value - option).abs();
-
       if (difference < smallestDifference) {
         nearest = option;
         smallestDifference = difference;
       }
     }
-
     return nearest;
   }
 
@@ -1467,11 +1359,9 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
     nameController = TextEditingController(
       text: (old['name'] ?? '').toString(),
     );
-
     mrpController = TextEditingController(
       text: old['mrp']?.toString() ?? '',
     );
-
     descriptionController = TextEditingController(
       text: (old['description'] ?? '').toString(),
     );
@@ -1492,18 +1382,13 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
 
     final oldDpValue =
         old['distributorPrice'] ?? old['wholesalePrice'];
-
-    final oldDp =
-        oldDpValue is num ? oldDpValue.toDouble() : 0.0;
+    final oldDp = oldDpValue is num ? oldDpValue.toDouble() : 0.0;
 
     final savedRateValue = old['marginRate'];
+    final savedRate =
+        savedRateValue is num ? savedRateValue.toDouble() : null;
 
-    final savedRate = savedRateValue is num
-        ? savedRateValue.toDouble()
-        : null;
-
-    if (savedRate != null &&
-        marginOptions.contains(savedRate)) {
+    if (savedRate != null && marginOptions.contains(savedRate)) {
       selectedMarginRate = savedRate;
     } else if (oldMrp > 0 && oldDp > 0) {
       final estimatedRate = ((oldMrp / oldDp) - 1) * 100;
@@ -1522,7 +1407,6 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
   Future<void> pickProductImage() async {
     try {
       final picker = ImagePicker();
-
       final image = await picker.pickImage(
         source: ImageSource.gallery,
         imageQuality: 80,
@@ -1530,15 +1414,11 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       );
 
       if (image == null) return;
-
       setState(() => selectedImage = image);
     } catch (e) {
       if (!mounted) return;
-
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Image selection failed: $e'),
-        ),
+        SnackBar(content: Text('Image selection failed: $e')),
       );
     }
   }
@@ -1555,42 +1435,28 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       );
 
       final request = http.MultipartRequest('POST', uri);
-
       request.fields['upload_preset'] = cloudinaryUploadPreset;
-
       request.files.add(
-        await http.MultipartFile.fromPath(
-          'file',
-          selectedImage!.path,
-        ),
+        await http.MultipartFile.fromPath('file', selectedImage!.path),
       );
 
       final streamedResponse = await request.send();
-      final response =
-          await http.Response.fromStream(streamedResponse);
-
+      final response = await http.Response.fromStream(streamedResponse);
       final result = jsonDecode(response.body);
 
-      if (response.statusCode < 200 ||
-          response.statusCode >= 300) {
+      if (response.statusCode < 200 || response.statusCode >= 300) {
         throw Exception(
-          result['error']?['message'] ??
-              'Cloudinary upload failed.',
+          result['error']?['message'] ?? 'Cloudinary upload failed.',
         );
       }
 
-      final uploadedUrl =
-          result['secure_url']?.toString();
-
+      final uploadedUrl = result['secure_url']?.toString();
       if (uploadedUrl == null || uploadedUrl.isEmpty) {
         throw Exception('Image URL was not returned.');
       }
-
       return uploadedUrl;
     } finally {
-      if (mounted) {
-        setState(() => uploading = false);
-      }
+      if (mounted) setState(() => uploading = false);
     }
   }
 
@@ -1600,11 +1466,9 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
     }
 
     final number = double.tryParse(value.trim());
-
     if (number == null || number <= 0) {
       return 'Enter a valid MRP greater than 0.';
     }
-
     return null;
   }
 
@@ -1613,9 +1477,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
 
     if (selectedBrandId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please select a brand.'),
-        ),
+        const SnackBar(content: Text('Please select a brand.')),
       );
       return;
     }
@@ -1623,8 +1485,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
     setState(() => saving = true);
 
     try {
-      final uploadedImageUrl =
-          await uploadImageToCloudinary();
+      final uploadedImageUrl = await uploadImageToCloudinary();
 
       final data = <String, dynamic>{
         'name': nameController.text.trim(),
@@ -1645,10 +1506,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       if (widget.productId == null) {
         data.remove('basePrice');
         data['createdAt'] = FieldValue.serverTimestamp();
-
-        await FirebaseFirestore.instance
-            .collection('products')
-            .add(data);
+        await FirebaseFirestore.instance.collection('products').add(data);
       } else {
         await FirebaseFirestore.instance
             .collection('products')
@@ -1660,9 +1518,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
-
       setState(() => saving = false);
-
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Product save failed: $e'),
@@ -1696,9 +1552,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
     final isEditing = widget.productId != null;
 
     return AlertDialog(
-      title: Text(
-        isEditing ? 'Edit Product' : 'Add Product',
-      ),
+      title: Text(isEditing ? 'Edit Product' : 'Add Product'),
       content: SizedBox(
         width: 500,
         child: SingleChildScrollView(
@@ -1730,11 +1584,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                                 child: Image.network(
                                   imageUrl!,
                                   fit: BoxFit.cover,
-                                  errorBuilder: (
-                                    context,
-                                    error,
-                                    stackTrace,
-                                  ) {
+                                  errorBuilder: (context, error, stackTrace) {
                                     return const Icon(
                                       Icons.broken_image,
                                       size: 45,
@@ -1743,13 +1593,9 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                                 ),
                               )
                             : const Column(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.center,
+                                mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Icon(
-                                    Icons.add_a_photo,
-                                    size: 38,
-                                  ),
+                                  Icon(Icons.add_a_photo, size: 38),
                                   SizedBox(height: 6),
                                   Text('Product Image'),
                                 ],
@@ -1760,9 +1606,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                 TextButton.icon(
                   onPressed: saving ? null : pickProductImage,
                   icon: const Icon(Icons.photo_library),
-                  label: const Text(
-                    'Select Image from Gallery',
-                  ),
+                  label: const Text('Select Image from Gallery'),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -1771,8 +1615,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                     labelText: 'Product Name',
                   ),
                   validator: (value) {
-                    if (value == null ||
-                        value.trim().isEmpty) {
+                    if (value == null || value.trim().isEmpty) {
                       return 'Please enter product name.';
                     }
                     return null;
@@ -1788,7 +1631,6 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                   items: widget.brands.map((brand) {
                     final brandName =
                         (brand.data()['name'] ?? '').toString();
-
                     return DropdownMenuItem<String>(
                       value: brand.id,
                       child: Text(brandName),
@@ -1799,15 +1641,12 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                       : (value) {
                           setState(() {
                             selectedBrandId = value;
-
                             final selected = widget.brands
                                 .where((brand) => brand.id == value)
                                 .toList();
-
                             selectedBrandName = selected.isEmpty
                                 ? ''
-                                : (selected.first.data()['name'] ??
-                                        '')
+                                : (selected.first.data()['name'] ?? '')
                                     .toString();
                           });
                         },
@@ -1815,8 +1654,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: mrpController,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(
+                  keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
                   onChanged: (_) => setState(() {}),
@@ -1836,19 +1674,14 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                   items: marginOptions.map((rate) {
                     return DropdownMenuItem<double>(
                       value: rate,
-                      child: Text(
-                        '${rate.toStringAsFixed(0)}%',
-                      ),
+                      child: Text('${rate.toStringAsFixed(0)}%'),
                     );
                   }).toList(),
                   onChanged: saving
                       ? null
                       : (value) {
                           if (value == null) return;
-
-                          setState(() {
-                            selectedMarginRate = value;
-                          });
+                          setState(() => selectedMarginRate = value);
                         },
                 ),
                 const SizedBox(height: 12),
@@ -1873,14 +1706,11 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                     ),
                   ),
                   child: Column(
-                    crossAxisAlignment:
-                        CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
                         'Automatic Margin Calculation',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                        ),
+                        style: TextStyle(fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -1891,9 +1721,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                         'DP = MRP divided by '
                         '(1 + Margin Rate divided by 100)',
                       ),
-                      const Text(
-                        'Margin Amount = MRP minus DP',
-                      ),
+                      const Text('Margin Amount = MRP minus DP'),
                       const SizedBox(height: 5),
                       Text(
                         'Example: MRP Rs. 240 at 16% gives '
@@ -1924,28 +1752,513 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: saving || uploading
-              ? null
-              : () => Navigator.pop(context),
+          onPressed: saving || uploading ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
         ElevatedButton(
-          onPressed: saving || uploading
-              ? null
-              : saveProduct,
+          onPressed: saving || uploading ? null : saveProduct,
           child: saving || uploading
               ? const SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                  ),
+                  child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : Text(
-                  isEditing ? 'Update Product' : 'Save Product',
-                ),
+              : Text(isEditing ? 'Update Product' : 'Save Product'),
         ),
       ],
+    );
+  }
+}
+
+// --------------------------------------------------
+// ATTENDANCE, GODOWN GPS AND LEAVE MANAGEMENT
+// --------------------------------------------------
+
+class AttendanceManagementScreen extends StatefulWidget {
+  const AttendanceManagementScreen({super.key});
+
+  @override
+  State<AttendanceManagementScreen> createState() =>
+      _AttendanceManagementScreenState();
+}
+
+class _AttendanceManagementScreenState
+    extends State<AttendanceManagementScreen> {
+  bool savingLocation = false;
+
+  final FirebaseFirestore db = FirebaseFirestore.instance;
+
+  Future<void> saveGodownLocation() async {
+    setState(() => savingLocation = true);
+
+    try {
+      final serviceEnabled =
+          await Geolocator.isLocationServiceEnabled();
+
+      if (!serviceEnabled) {
+        throw Exception('Please switch on GPS/location on this phone.');
+      }
+
+      LocationPermission permission =
+          await Geolocator.checkPermission();
+
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        throw Exception('Location permission is required.');
+      }
+
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
+      );
+
+      final admin = FirebaseAuth.instance.currentUser;
+
+      if (admin == null) {
+        throw Exception('Admin is not logged in.');
+      }
+
+      await db.collection('godown_settings').doc('main').set({
+        'latitude': position.latitude,
+        'longitude': position.longitude,
+        'radiusMeters': 20,
+        'updatedAt': FieldValue.serverTimestamp(),
+        'updatedBy': admin.uid,
+      });
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Godown GPS location saved successfully.'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('GPS Error: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => savingLocation = false);
+    }
+  }
+
+  String dateText(dynamic value) {
+    if (value == null) return 'Not available';
+
+    DateTime? date;
+
+    if (value is Timestamp) {
+      date = value.toDate();
+    } else if (value is DateTime) {
+      date = value;
+    } else {
+      date = DateTime.tryParse(value.toString());
+    }
+
+    if (date == null) return value.toString();
+
+    final d = date.day.toString().padLeft(2, '0');
+    final m = date.month.toString().padLeft(2, '0');
+    final y = date.year.toString();
+
+    final h = date.hour.toString().padLeft(2, '0');
+    final min = date.minute.toString().padLeft(2, '0');
+
+    return '$d-$m-$y  $h:$min';
+  }
+
+  void showSelfie(String? url, String title) {
+    if (url == null || url.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$title selfie not available.')),
+      );
+      return;
+    }
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Image.network(
+          url,
+          fit: BoxFit.contain,
+          errorBuilder: (context, error, stackTrace) {
+            return const Text('Unable to load selfie image.');
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> updateLeaveStatus(
+    String leaveId,
+    String status,
+  ) async {
+    try {
+      final admin = FirebaseAuth.instance.currentUser;
+      if (admin == null) throw Exception('Admin not logged in.');
+
+      await db.collection('leave_requests').doc(leaveId).update({
+        'status': status,
+        'reviewedAt': FieldValue.serverTimestamp(),
+        'reviewedBy': admin.uid,
+      });
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Leave request $status.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Update failed: $e')),
+      );
+    }
+  }
+
+  Widget sectionTitle(String title, IconData icon) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 20, 14, 8),
+      child: Row(
+        children: [
+          Icon(icon, color: primaryBlue),
+          const SizedBox(width: 8),
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget godownLocationCard() {
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: db.collection('godown_settings').doc('main').snapshots(),
+      builder: (context, snapshot) {
+        final data = snapshot.data?.data();
+
+        return Card(
+          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          child: Padding(
+            padding: const EdgeInsets.all(15),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.location_on, color: primaryBlue),
+                    SizedBox(width: 8),
+                    Text(
+                      'Godown GPS Location',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                if (data == null)
+                  const Text('Godown location has not been saved yet.')
+                else ...[
+                  Text('Latitude: ${data['latitude'] ?? '-'}'),
+                  Text('Longitude: ${data['longitude'] ?? '-'}'),
+                  Text('Attendance allowed radius: '
+                      '${data['radiusMeters'] ?? 20} meters'),
+                  Text('Last updated: ${dateText(data['updatedAt'])}'),
+                ],
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: savingLocation ? null : saveGodownLocation,
+                    icon: savingLocation
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.my_location),
+                    label: Text(
+                      savingLocation
+                          ? 'Getting GPS Location...'
+                          : 'Save Current Godown Location',
+                    ),
+                  ),
+                ),
+                const Text(
+                  'Save this location while physically present at the godown.',
+                  style: TextStyle(fontSize: 11, color: Colors.black54),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget attendanceList() {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: db
+          .collection('attendance')
+          .orderBy('checkInAt', descending: true)
+          .limit(100)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text('Attendance error: ${snapshot.error}'),
+          );
+        }
+
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        final records = snapshot.data!.docs;
+
+        if (records.isEmpty) {
+          return const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('No attendance records found yet.'),
+          );
+        }
+
+        return ListView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: records.length,
+          itemBuilder: (context, index) {
+            final doc = records[index];
+            final data = doc.data();
+
+            final staffName =
+                (data['staffName'] ?? data['name'] ?? 'Staff').toString();
+            final role = (data['role'] ?? '').toString();
+            final checkIn = data['checkInAt'];
+            final checkOut = data['checkOutAt'];
+
+            final inSelfie =
+                data['checkInSelfieUrl']?.toString();
+            final outSelfie =
+                data['checkOutSelfieUrl']?.toString();
+
+            return Card(
+              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const CircleAvatar(
+                          child: Icon(Icons.person),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                staffName,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(role),
+                            ],
+                          ),
+                        ),
+                        const Icon(
+                          Icons.fingerprint,
+                          color: primaryBlue,
+                        ),
+                      ],
+                    ),
+                    const Divider(),
+                    Text('Check-in: ${dateText(checkIn)}'),
+                    Text('Check-out: ${dateText(checkOut)}'),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () => showSelfie(
+                            inSelfie,
+                            'Check-in Selfie',
+                          ),
+                          icon: const Icon(Icons.camera_alt),
+                          label: const Text('Check-in Selfie'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => showSelfie(
+                            outSelfie,
+                            'Check-out Selfie',
+                          ),
+                          icon: const Icon(Icons.camera_alt),
+                          label: const Text('Check-out Selfie'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget leaveRequestsList() {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: db
+          .collection('leave_requests')
+          .orderBy('createdAt', descending: true)
+          .limit(100)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text('Leave requests error: ${snapshot.error}'),
+          );
+        }
+
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        final requests = snapshot.data!.docs;
+
+        if (requests.isEmpty) {
+          return const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('No leave requests found.'),
+          );
+        }
+
+        return ListView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: requests.length,
+          itemBuilder: (context, index) {
+            final doc = requests[index];
+            final data = doc.data();
+
+            final name =
+                (data['staffName'] ?? data['name'] ?? 'Staff').toString();
+            final reason = (data['reason'] ?? 'No reason given').toString();
+            final status =
+                (data['status'] ?? 'pending').toString().toLowerCase();
+
+            return Card(
+              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              child: Padding(
+                padding: const EdgeInsets.all(13),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text('From: ${dateText(data['fromDate'])}'),
+                    Text('To: ${dateText(data['toDate'])}'),
+                    const SizedBox(height: 5),
+                    Text('Reason: $reason'),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        const Text('Status: '),
+                        Text(
+                          status.toUpperCase(),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: status == 'approved'
+                                ? Colors.green
+                                : status == 'rejected'
+                                    ? Colors.red
+                                    : orangeColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (status == 'pending') ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ElevatedButton(
+                              onPressed: () =>
+                                  updateLeaveStatus(doc.id, 'approved'),
+                              child: const Text('Approve'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () =>
+                                  updateLeaveStatus(doc.id, 'rejected'),
+                              child: const Text('Reject'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Attendance & Leave Management'),
+      ),
+      body: ListView(
+        children: [
+          sectionTitle('Godown Location Setup', Icons.location_on),
+          godownLocationCard(),
+          sectionTitle('Staff Attendance Records', Icons.fact_check),
+          attendanceList(),
+          sectionTitle('Staff Leave Requests', Icons.event_note),
+          leaveRequestsList(),
+          const SizedBox(height: 30),
+        ],
+      ),
     );
   }
 }
