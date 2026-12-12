@@ -29,6 +29,8 @@ dependencies:
 
   thermal_printer_plus: ^1.0.13
 
+  geolocator: ^13.0.2
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
