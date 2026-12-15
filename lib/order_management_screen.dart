@@ -9,468 +9,1044 @@ final FirebaseFirestore db = FirebaseFirestore.instance;
 
 double toAmount(dynamic value) {
   if (value is num) return value.toDouble();
-  return double.tryParse(value?.toString() ?? '') ?? 0.0;
+  return double.tryParse(value?.toString() ?? '') ?? 0;
 }
 
-String money(dynamic value) {
-  return '₹${toAmount(value).toStringAsFixed(2)}';
+String money(dynamic value) =>
+    '₹${toAmount(value).toStringAsFixed(2)}';
+
+String textValue(dynamic value, [String fallback = '']) =>
+    value?.toString() ?? fallback;
+
+String get uid {
+  final user = FirebaseAuth.instance.currentUser;
+  if (user == null) throw Exception('Please login again');
+  return user.uid;
 }
 
-String textValue(dynamic value, [String fallback = '']) {
-  if (value == null) return fallback;
-  return value.toString();
+Future<String> currentRole() async {
+  final doc = await db.collection('users').doc(uid).get();
+  final data = doc.data() ?? {};
+  if (data['active'] != true) {
+    throw Exception('Account is inactive');
+  }
+  return textValue(data['role']);
+}
+
+void message(BuildContext context, String value) {
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text(value)),
+  );
+}
+
+Future<void> perform(
+  BuildContext context,
+  Future<void> Function() action,
+) async {
+  try {
+    await action();
+  } catch (e) {
+    message(context, 'Error: $e');
+  }
+}
+
+bool canEditOrder(Map<String, dynamic> data) {
+  return ['Pending', 'Confirmed'].contains(data['status']) &&
+      data['finalBillGenerated'] != true &&
+      data['deliveryStatus'] != 'Delivered';
+}
+
+Future<bool> ask(
+  BuildContext context,
+  String title,
+  String description,
+) async {
+  return await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(title),
+          content: Text(description),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Back'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Confirm'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
 }
 
 class OrderManagementScreen extends StatelessWidget {
   const OrderManagementScreen({super.key});
 
+  Future<void> confirmOrder(String orderId) async {
+    final role = await currentRole();
+
+    if (!['admin', 'receptionist'].contains(role)) {
+      throw Exception('Permission denied');
+    }
+
+    final ref = db.collection('orders').doc(orderId);
+
+    await db.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      final data = snap.data()!;
+
+      if (data['status'] != 'Pending' ||
+          data['confirmed'] == true ||
+          !canEditOrder(data)) {
+        throw Exception('Order already processed');
+      }
+
+      tx.update(ref, {
+        'status': 'Confirmed',
+        'confirmed': true,
+        'confirmedBy': uid,
+        'confirmedAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    });
+  }
+
+  Future<void> cancelOrder(String orderId) async {
+    final role = await currentRole();
+
+    if (!['admin', 'receptionist'].contains(role)) {
+      throw Exception('Permission denied');
+    }
+
+    final ref = db.collection('orders').doc(orderId);
+
+    await db.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      final data = snap.data()!;
+
+      if (!canEditOrder(data)) {
+        throw Exception('Order cannot be cancelled');
+      }
+
+      if (toAmount(data['amountPaid']) > 0) {
+        throw Exception('Payment already received');
+      }
+
+      tx.update(ref, {
+        'status': 'Cancelled',
+        'cancelledBy': uid,
+        'cancelledAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    });
+  }
+
+  Future<void> generateFinalBill(String orderId) async {
+    final role = await currentRole();
+
+    if (!['admin', 'receptionist'].contains(role)) {
+      throw Exception('Permission denied');
+    }
+
+    final orderRef = db.collection('orders').doc(orderId);
+
+    await db.runTransaction((tx) async {
+      final orderSnap = await tx.get(orderRef);
+
+      if (!orderSnap.exists) {
+        throw Exception('Order not found');
+      }
+
+      final data = orderSnap.data()!;
+
+      if (data['finalBillGenerated'] == true) {
+        throw Exception('Final bill already generated');
+      }
+
+      if (data['status'] != 'Confirmed' ||
+          data['confirmed'] != true ||
+          data['deliveryStatus'] == 'Delivered') {
+        throw Exception('Confirm the order first');
+      }
+
+      final rawItems = data['items'];
+
+      if (rawItems is! List || rawItems.isEmpty) {
+        throw Exception('Order has no products');
+      }
+
+      final quantities = <String, int>{};
+      final names = <String, String>{};
+
+      for (final raw in rawItems) {
+        final item = Map<String, dynamic>.from(raw as Map);
+
+        final productId = textValue(item['productId']);
+        final quantity = item['quantity'];
+
+        if (productId.isEmpty ||
+            quantity is! int ||
+            quantity <= 0) {
+          throw Exception('Invalid product quantity');
+        }
+
+        quantities[productId] =
+            (quantities[productId] ?? 0) + quantity;
+
+        names[productId] =
+            textValue(item['productName'], 'Product');
+      }
+
+      final balances = <String, int>{};
+
+      // Read all stock documents before any writes.
+
+      for (final entry in quantities.entries) {
+        final stockRef =
+            db.collection('stock').doc(entry.key);
+
+        final stockSnap = await tx.get(stockRef);
+
+        final current =
+            toAmount(stockSnap.data()?['quantity']).toInt();
+
+        if (current < entry.value) {
+          throw Exception(
+            'Insufficient stock: ${names[entry.key]}. '
+            'Available: $current',
+          );
+        }
+
+        balances[entry.key] = current - entry.value;
+      }
+
+      // Deduct stock only once.
+
+      for (final entry in quantities.entries) {
+        final stockRef =
+            db.collection('stock').doc(entry.key);
+
+        final historyRef =
+            db.collection('stock_history').doc();
+
+        tx.set(stockRef, {
+          'productId': entry.key,
+          'productName': names[entry.key],
+          'quantity': balances[entry.key],
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+
+        tx.set(historyRef, {
+          'productId': entry.key,
+          'productName': names[entry.key],
+          'type': 'OUT',
+          'quantity': entry.value,
+          'balance': balances[entry.key],
+          'orderId': orderId,
+          'reason': 'Final Billing',
+          'createdBy': uid,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+
+      tx.update(orderRef, {
+        'finalBillGenerated': true,
+        'stockDeducted': true,
+        'finalBillBy': uid,
+        'finalBillAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Order Management'),
-        backgroundColor: Colors.blue.shade800,
-        foregroundColor: Colors.white,
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => const NewOrderScreen(),
+    return FutureBuilder<String>(
+      future: currentRole(),
+      builder: (context, roleSnapshot) {
+        if (roleSnapshot.hasError) {
+          return Scaffold(
+            body: Center(
+              child: Text('${roleSnapshot.error}'),
             ),
           );
-        },
-        icon: const Icon(Icons.add_shopping_cart),
-        label: const Text('New Order'),
-      ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: db.collection('orders').snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
-          }
+        }
 
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
+        if (!roleSnapshot.hasData) {
+          return const Scaffold(
+            body: Center(
+              child: CircularProgressIndicator(),
+            ),
+          );
+        }
 
-          final docs = snapshot.data!.docs.toList();
+        final role = roleSnapshot.data!;
 
-          docs.sort((a, b) {
-            final aData = a.data() as Map<String, dynamic>;
-            final bData = b.data() as Map<String, dynamic>;
+        final manager =
+            role == 'admin' || role == 'receptionist';
 
-            final aTime = aData['createdAt'];
-            final bTime = bData['createdAt'];
+        if (!manager) {
+          return const Scaffold(
+            body: Center(child: Text('Access denied')),
+          );
+        }
 
-            final aDate = aTime is Timestamp
-                ? aTime.toDate()
-                : DateTime.fromMillisecondsSinceEpoch(0);
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('Order Management'),
+            backgroundColor: Colors.blue.shade800,
+            foregroundColor: Colors.white,
+          ),
+          floatingActionButton:
+              FloatingActionButton.extended(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const NewOrderScreen(),
+                ),
+              );
+            },
+            icon: const Icon(Icons.add_shopping_cart),
+            label: const Text('New Order'),
+          ),
+          body: StreamBuilder<QuerySnapshot>(
+            stream: db.collection('orders').snapshots(),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Text('Error: ${snapshot.error}'),
+                );
+              }
 
-            final bDate = bTime is Timestamp
-                ? bTime.toDate()
-                : DateTime.fromMillisecondsSinceEpoch(0);
+              if (!snapshot.hasData) {
+                return const Center(
+                  child: CircularProgressIndicator(),
+                );
+              }
 
-            return bDate.compareTo(aDate);
-          });
+              final docs = snapshot.data!.docs.toList();
 
-          if (docs.isEmpty) {
-            return const Center(
-              child: Text(
-                'No Orders Found',
-                style: TextStyle(fontSize: 18),
-              ),
-            );
-          }
+              docs.sort((a, b) {
+                final ad =
+                    a.data() as Map<String, dynamic>;
+                final bd =
+                    b.data() as Map<String, dynamic>;
 
-          return ListView.builder(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
-            itemCount: docs.length,
-            itemBuilder: (context, index) {
-              final doc = docs[index];
-              final data = doc.data() as Map<String, dynamic>;
+                final at = ad['createdAt'];
+                final bt = bd['createdAt'];
 
-              final orderNumber =
-                  textValue(data['orderNumber'], 'Order');
-              final retailerName =
-                  textValue(data['retailerName'], 'Retailer');
-              final shopName = textValue(data['shopName']);
-              final mobile = textValue(data['retailerMobile']);
-              final total = toAmount(data['totalAmount']);
-              final paid = toAmount(data['amountPaid']);
-              final balance = toAmount(data['balanceDue']);
-              final status = textValue(data['status'], 'Pending');
-              final paymentStatus =
-                  textValue(data['paymentStatus'], 'Unpaid');
-              final assignedStaffName =
-                  textValue(data['assignedStaffName'], 'Not Assigned');
+                return (bt is Timestamp
+                        ? bt.millisecondsSinceEpoch
+                        : 0)
+                    .compareTo(
+                  at is Timestamp
+                      ? at.millisecondsSinceEpoch
+                      : 0,
+                );
+              });
 
-              final deliveryStatus =
-                  textValue(data['deliveryStatus'], '');
+              if (docs.isEmpty) {
+                return const Center(
+                  child: Text('No Orders Found'),
+                );
+              }
 
-              final isDelivered =
-                  deliveryStatus.toLowerCase() == 'delivered' ||
-                  status.toLowerCase() == 'delivered';
+              return ListView.builder(
+                padding: const EdgeInsets.fromLTRB(
+                  12, 12, 12, 90,
+                ),
+                itemCount: docs.length,
+                itemBuilder: (context, index) {
+                  final doc = docs[index];
 
-              final isAssigned =
-                  deliveryStatus.toLowerCase() == 'assigned';
+                  final data =
+                      doc.data() as Map<String, dynamic>;
 
-              final items = data['items'] is List
-                  ? data['items'] as List
-                  : [];
+                  final status =
+                      textValue(data['status'], 'Pending');
 
-              return Card(
-                elevation: 3,
-                margin: const EdgeInsets.only(bottom: 14),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                  final billed =
+                      data['finalBillGenerated'] == true;
+
+                  final cancelled = status == 'Cancelled';
+
+                  final delivered =
+                      data['deliveryStatus'] == 'Delivered' ||
+                      status == 'Delivered';
+
+                  final editable = canEditOrder(data);
+
+                  final items = data['items'] is List
+                      ? data['items'] as List
+                      : [];
+
+                  return Card(
+                    elevation: 3,
+                    margin: const EdgeInsets.only(
+                      bottom: 14,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment:
+                            CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Text(
-                              orderNumber,
-                              style: const TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.bold,
-                              ),
+                          Text(
+                            textValue(
+                              data['orderNumber'],
+                              'Order',
+                            ),
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
-                          PopupMenuButton<String>(
-                            onSelected: (value) async {
-                              if (value == 'edit') {
-                                showDialog(
-                                  context: context,
-                                  builder: (_) => EditOrderDialog(
-                                    orderId: doc.id,
-                                    orderData: data,
-                                  ),
-                                );
-                              }
+                          const Divider(),
+                          Text(
+                            textValue(data['retailerName']),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
+                          Text(
+                            'Shop: ${textValue(data['shopName'])}',
+                          ),
+                          Text(
+                            'Mobile: ${textValue(data['retailerMobile'])}',
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Order Status: $status',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: cancelled
+                                  ? Colors.red
+                                  : status == 'Confirmed'
+                                      ? Colors.green
+                                      : Colors.orange,
+                            ),
+                          ),
+                          Text(
+                            'Billing: ${billed ? "Completed" : "Pending"}',
+                          ),
+                          Text(
+                            'Payment: ${textValue(data['paymentStatus'], 'Unpaid')}',
+                          ),
+                          const SizedBox(height: 8),
 
-                              if (value == 'delete') {
-                                final confirm = await showDialog<bool>(
-                                  context: context,
-                                  builder: (dialogContext) {
-                                    return AlertDialog(
-                                      title: const Text('Delete Order?'),
-                                      content: const Text(
-                                        'Are you sure you want to delete this order?',
-                                      ),
-                                      actions: [
-                                        TextButton(
-                                          onPressed: () =>
-                                              Navigator.pop(dialogContext, false),
-                                          child: const Text('Cancel'),
-                                        ),
-                                        ElevatedButton(
-                                          onPressed: () =>
-                                              Navigator.pop(dialogContext, true),
-                                          child: const Text('Delete'),
-                                        ),
-                                      ],
-                                    );
-                                  },
-                                );
+                          if (editable)
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                if (status == 'Pending')
+                                  ElevatedButton.icon(
+                                    style:
+                                        ElevatedButton.styleFrom(
+                                      backgroundColor:
+                                          Colors.green,
+                                      foregroundColor:
+                                          Colors.white,
+                                    ),
+                                    onPressed: () async {
+                                      if (!await ask(
+                                        context,
+                                        'Confirm Order',
+                                        'Accept this order?',
+                                      )) return;
 
-                                if (confirm == true) {
-                                  await db
-                                      .collection('orders')
-                                      .doc(doc.id)
-                                      .delete();
-
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('Order deleted'),
-                                      ),
-                                    );
-                                  }
-                                }
-                              }
-
-                              if (value == 'status') {
-                                String selectedStatus = status;
-
-                                final newStatus = await showDialog<String>(
-                                  context: context,
-                                  builder: (dialogContext) {
-                                    return AlertDialog(
-                                      title: const Text('Update Order Status'),
-                                      content: StatefulBuilder(
-                                        builder: (context, setState) {
-                                          return DropdownButtonFormField<String>(
-                                            value: [
-                                              'Pending',
-                                              'Confirmed',
-                                              'Delivered',
-                                              'Cancelled',
-                                            ].contains(selectedStatus)
-                                                ? selectedStatus
-                                                : 'Pending',
-                                            items: const [
-                                              'Pending',
-                                              'Confirmed',
-                                              'Delivered',
-                                              'Cancelled',
-                                            ].map((s) {
-                                              return DropdownMenuItem(
-                                                value: s,
-                                                child: Text(s),
-                                              );
-                                            }).toList(),
-                                            onChanged: (value) {
-                                              if (value != null) {
-                                                setState(() {
-                                                  selectedStatus = value;
-                                                });
-                                              }
-                                            },
+                                      await perform(
+                                        context,
+                                        () async {
+                                          await confirmOrder(
+                                            doc.id,
+                                          );
+                                          message(
+                                            context,
+                                            'Order confirmed',
                                           );
                                         },
+                                      );
+                                    },
+                                    icon: const Icon(
+                                      Icons.check_circle,
+                                    ),
+                                    label: const Text(
+                                      'Accept / Confirm',
+                                    ),
+                                  ),
+                                OutlinedButton.icon(
+                                  onPressed: () {
+                                    showDialog(
+                                      context: context,
+                                      builder: (_) =>
+                                          EditOrderDialog(
+                                        orderId: doc.id,
+                                        orderData: data,
                                       ),
-                                      actions: [
-                                        TextButton(
-                                          onPressed: () =>
-                                              Navigator.pop(dialogContext),
-                                          child: const Text('Cancel'),
-                                        ),
-                                        ElevatedButton(
-                                          onPressed: () =>
-                                              Navigator.pop(
-                                            dialogContext,
-                                            selectedStatus,
-                                          ),
-                                          child: const Text('Save'),
-                                        ),
-                                      ],
                                     );
                                   },
-                                );
+                                  icon: const Icon(Icons.edit),
+                                  label: const Text('Edit'),
+                                ),
+                                OutlinedButton.icon(
+                                  style:
+                                      OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.red,
+                                  ),
+                                  onPressed: () async {
+                                    if (!await ask(
+                                      context,
+                                      'Cancel Order',
+                                      'Cancel this order?',
+                                    )) return;
 
-                                if (newStatus != null) {
-                                  await db
-                                      .collection('orders')
-                                      .doc(doc.id)
-                                      .update({
-                                    'status': newStatus,
-                                    'updatedAt': FieldValue.serverTimestamp(),
-                                  });
-                                }
-                              }
-                            },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                value: 'edit',
-                                child: Text('Edit Order'),
+                                    await perform(
+                                      context,
+                                      () async {
+                                        await cancelOrder(
+                                          doc.id,
+                                        );
+                                        message(
+                                          context,
+                                          'Order cancelled',
+                                        );
+                                      },
+                                    );
+                                  },
+                                  icon: const Icon(Icons.cancel),
+                                  label: const Text('Cancel'),
+                                ),
+                              ],
+                            ),
+
+                          const Divider(),
+
+                          ...items.whereType<Map>().map(
+                            (item) => Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(
+                                vertical: 4,
                               ),
-                              PopupMenuItem(
-                                value: 'status',
-                                child: Text('Update Status'),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      textValue(
+                                        item['productName'],
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${item['quantity']} × '
+                                    '${money(item['unitPrice'])}',
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    money(item['lineTotal']),
+                                  ),
+                                ],
                               ),
-                              PopupMenuItem(
-                                value: 'delete',
-                                child: Text('Delete Order'),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-
-                      const Divider(),
-
-                      Text(
-                        retailerName,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (shopName.isNotEmpty) Text('Shop: $shopName'),
-                      if (mobile.isNotEmpty) Text('Mobile: $mobile'),
-
-                      const SizedBox(height: 8),
-
-                      Text('Order Status: $status'),
-                      Text('Payment Status: $paymentStatus'),
-
-                      const SizedBox(height: 10),
-
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.blue.shade50,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          'Delivery Boy: $assignedStaffName',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.blue,
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 8),
-
-                      if (isDelivered)
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.green.shade100,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: Colors.green.shade600,
                             ),
                           ),
-                          child: const Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.check_circle,
-                                color: Colors.green,
+
+                          const Divider(),
+
+                          amountRow(
+                            'Total Amount',
+                            data['totalAmount'],
+                          ),
+                          amountRow(
+                            'Approved Payment',
+                            data['amountPaid'],
+                          ),
+                          amountRow(
+                            'Balance Due',
+                            data['balanceDue'],
+                          ),
+
+                          if (!cancelled &&
+                              status == 'Confirmed' &&
+                              !billed &&
+                              !delivered)
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton.icon(
+                                onPressed: () async {
+                                  if (!await ask(
+                                    context,
+                                    'Generate Final Bill',
+                                    'Stock will be deducted. '
+                                    'Order editing will be locked.',
+                                  )) return;
+
+                                  await perform(
+                                    context,
+                                    () async {
+                                      await generateFinalBill(
+                                        doc.id,
+                                      );
+
+                                      message(
+                                        context,
+                                        'Final bill generated',
+                                      );
+                                    },
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.receipt_long,
+                                ),
+                                label: const Text(
+                                  'Generate Final Bill',
+                                ),
                               ),
-                              SizedBox(width: 8),
-                              Text(
+                            ),
+
+                          if (billed && !cancelled) ...[
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          InvoiceScreen(
+                                        orderId: doc.id,
+                                        orderData: data,
+                                      ),
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(Icons.print),
+                                label: const Text(
+                                  'View Invoice / Print',
+                                ),
+                              ),
+                            ),
+
+                            Text(
+                              'Delivery Boy: '
+                              '${textValue(data['assignedStaffName'], 'Not Assigned')}',
+                            ),
+
+                            if (!delivered)
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  onPressed: () {
+                                    showDialog(
+                                      context: context,
+                                      builder: (_) =>
+                                          AssignDeliveryBoyDialog(
+                                        orderId: doc.id,
+                                        orderData: data,
+                                      ),
+                                    );
+                                  },
+                                  icon: const Icon(
+                                    Icons.delivery_dining,
+                                  ),
+                                  label: const Text(
+                                    'Assign / Change Delivery Boy',
+                                  ),
+                                ),
+                              ),
+
+                            if (delivered)
+                              const Text(
                                 'DELIVERED SUCCESSFULLY',
                                 style: TextStyle(
                                   color: Colors.green,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
-                            ],
-                          ),
-                        )
-                      else
-                        SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton.icon(
-                            onPressed: () {
-                              showDialog(
-                                context: context,
-                                builder: (_) => AssignDeliveryBoyDialog(
-                                  orderId: doc.id,
-                                  orderData: data,
+
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton.icon(
+                                onPressed:
+                                    toAmount(data['balanceDue']) <= 0
+                                        ? null
+                                        : () {
+                                            showDialog(
+                                              context: context,
+                                              builder: (_) =>
+                                                  PaymentDialog(
+                                                orderId: doc.id,
+                                                orderData: data,
+                                              ),
+                                            );
+                                          },
+                                icon: const Icon(
+                                  Icons.currency_rupee,
                                 ),
-                              );
-                            },
-                            icon: const Icon(Icons.delivery_dining),
-                            label: Text(
-                              isAssigned
-                                  ? 'Change Delivery Boy'
-                                  : 'Assign Delivery Boy',
+                                label: const Text(
+                                  'Receive Payment',
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
+                          ],
 
-                      const SizedBox(height: 10),
-
-                      const Text(
-                        'Products',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-
-                      ...items.map((item) {
-                        final product =
-                            Map<String, dynamic>.from(item as Map);
-
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 3),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  textValue(product['productName'], 'Product'),
-                                ),
-                              ),
-                              Text(
-                                '${product['quantity'] ?? 0} x ${money(product['unitPrice'])}',
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                money(product['lineTotal']),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-
-                      const Divider(),
-
-                      _amountRow('Total Amount', total),
-                      _amountRow('Amount Paid', paid),
-                      _amountRow('Balance Due', balance),
-
-                      const SizedBox(height: 12),
-
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => InvoiceScreen(
-                                  orderId: doc.id,
-                                  orderData: data,
-                                ),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.receipt_long),
-                          label: const Text('View Invoice / Print'),
-                        ),
-                      ),
-
-                      const SizedBox(height: 8),
-
-                      Row(
-                        children: [
-                          Expanded(
+                          SizedBox(
+                            width: double.infinity,
                             child: OutlinedButton.icon(
                               onPressed: () {
                                 showDialog(
                                   context: context,
-                                  builder: (_) => PaymentHistoryDialog(
+                                  builder: (_) =>
+                                      PaymentHistoryDialog(
                                     orderId: doc.id,
                                   ),
                                 );
                               },
                               icon: const Icon(Icons.history),
-                              label: const Text('Payment History'),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: ElevatedButton.icon(
-                              onPressed: balance <= 0
-                                  ? null
-                                  : () {
-                                      showDialog(
-                                        context: context,
-                                        builder: (_) => PaymentDialog(
-                                          orderId: doc.id,
-                                          orderData: data,
-                                        ),
-                                      );
-                                    },
-                              icon: const Icon(Icons.currency_rupee),
-                              label: const Text('Collect Payment'),
+                              label: Text(
+                                role == 'admin'
+                                    ? 'Payment History / Approval'
+                                    : 'Payment History',
+                              ),
                             ),
                           ),
                         ],
                       ),
-                    ],
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+}
+
+Widget amountRow(String label, dynamic value) {
+  return Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label),
+        Text(
+          money(value),
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+// NEW ORDER SCREEN
+
+class NewOrderScreen extends StatefulWidget {
+  const NewOrderScreen({super.key});
+
+  @override
+  State<NewOrderScreen> createState() =>
+      _NewOrderScreenState();
+}
+
+class _NewOrderScreenState extends State<NewOrderScreen> {
+  String? retailerId;
+  Map<String, dynamic>? retailer;
+
+  final products = <String, Map<String, dynamic>>{};
+  final quantities = <String, int>{};
+
+  bool saving = false;
+
+  double price(Map<String, dynamic> p) {
+    return toAmount(
+      p['wholesalePrice'] ??
+          p['wholesale_price'] ??
+          p['sellingPrice'] ??
+          p['price'] ??
+          p['mrp'],
+    );
+  }
+
+  String productName(Map<String, dynamic> p) {
+    return textValue(
+      p['productName'] ?? p['name'] ?? p['title'],
+      'Product',
+    );
+  }
+
+  double get total {
+    double value = 0;
+
+    for (final e in quantities.entries) {
+      final p = products[e.key];
+
+      if (p != null) {
+        value += price(p) * e.value;
+      }
+    }
+
+    return value;
+  }
+
+  Future<void> saveOrder() async {
+    if (saving) return;
+
+    if (retailerId == null || retailer == null) {
+      message(context, 'Select retailer');
+      return;
+    }
+
+    final items = <Map<String, dynamic>>[];
+
+    for (final e in quantities.entries) {
+      if (e.value <= 0) continue;
+
+      final p = products[e.key];
+
+      if (p == null) continue;
+
+      items.add({
+        'productId': e.key,
+        'productName': productName(p),
+        'brandName': textValue(
+          p['brandName'] ?? p['brand'],
+        ),
+        'quantity': e.value,
+        'unitPrice': price(p),
+        'lineTotal': price(p) * e.value,
+      });
+    }
+
+    if (items.isEmpty) {
+      message(context, 'Select products');
+      return;
+    }
+
+    setState(() => saving = true);
+
+    try {
+      final role = await currentRole();
+
+      final userDoc =
+          await db.collection('users').doc(uid).get();
+
+      final stamp =
+          DateTime.now().millisecondsSinceEpoch;
+
+      final r = retailer!;
+
+      await db.collection('orders').add({
+        'orderNumber': 'UA-$stamp',
+        'invoiceNumber': 'UA-INV-$stamp',
+        'retailerId': retailerId,
+        'retailerName': textValue(
+          r['name'] ?? r['retailerName'],
+          'Retailer',
+        ),
+        'shopName': textValue(
+          r['shopName'] ?? r['businessName'],
+        ),
+        'retailerMobile': textValue(
+          r['mobile'] ??
+              r['phone'] ??
+              r['mobileNumber'],
+        ),
+        'retailerAddress': textValue(r['address']),
+        'items': items,
+        'totalAmount': total,
+        'amountPaid': 0,
+        'balanceDue': total,
+        'paymentStatus': 'Unpaid',
+        'status': 'Pending',
+        'confirmed': false,
+        'finalBillGenerated': false,
+        'createdBy': uid,
+        'createdByName': textValue(
+          userDoc.data()?['name'],
+          role,
+        ),
+        'createdByRole': role,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      message(context, 'Save failed: $e');
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Create New Order'),
+      ),
+      body: StreamBuilder<QuerySnapshot>(
+        stream: db.collection('retailers').snapshots(),
+        builder: (context, rs) {
+          if (rs.hasError) {
+            return Center(child: Text('${rs.error}'));
+          }
+
+          if (!rs.hasData) {
+            return const Center(
+              child: CircularProgressIndicator(),
+            );
+          }
+
+          final retailers = rs.data!.docs;
+
+          return StreamBuilder<QuerySnapshot>(
+            stream: db.collection('products').snapshots(),
+            builder: (context, ps) {
+              if (ps.hasError) {
+                return Center(
+                  child: Text('${ps.error}'),
+                );
+              }
+
+              if (!ps.hasData) {
+                return const Center(
+                  child: CircularProgressIndicator(),
+                );
+              }
+
+              products.clear();
+
+              for (final doc in ps.data!.docs) {
+                products[doc.id] =
+                    doc.data() as Map<String, dynamic>;
+              }
+
+              return Column(
+                children: [
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.all(12),
+                      children: [
+                        DropdownButtonFormField<String>(
+                          value: retailerId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Select Retailer',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: retailers.map((doc) {
+                            final r = doc.data()
+                                as Map<String, dynamic>;
+
+                            return DropdownMenuItem(
+                              value: doc.id,
+                              child: Text(
+                                textValue(
+                                  r['shopName'] ?? r['name'],
+                                  'Retailer',
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: saving
+                              ? null
+                              : (value) {
+                                  setState(() {
+                                    retailerId = value;
+                                    retailer = value == null
+                                        ? null
+                                        : retailers
+                                            .firstWhere(
+                                              (d) =>
+                                                  d.id == value,
+                                            )
+                                            .data()
+                                            as Map<String, dynamic>;
+                                  });
+                                },
+                        ),
+                        const SizedBox(height: 16),
+                        ...products.entries.map((e) {
+                          final qty = quantities[e.key] ?? 0;
+
+                          return Card(
+                            child: ListTile(
+                              title: Text(
+                                productName(e.value),
+                              ),
+                              subtitle: StreamBuilder<
+                                  DocumentSnapshot>(
+                                stream: db
+                                    .collection('stock')
+                                    .doc(e.key)
+                                    .snapshots(),
+                                builder: (context, ss) {
+                                  final stock =
+                                      ss.data?.data()
+                                          as Map<String, dynamic>?;
+
+                                  return Text(
+                                    '${money(price(e.value))}\n'
+                                    'Stock: ${stock?['quantity'] ?? 0}',
+                                  );
+                                },
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    onPressed: saving || qty <= 0
+                                        ? null
+                                        : () => setState(() {
+                                              quantities[e.key] =
+                                                  qty - 1;
+                                            }),
+                                    icon: const Icon(Icons.remove),
+                                  ),
+                                  Text('$qty'),
+                                  IconButton(
+                                    onPressed: saving
+                                        ? null
+                                        : () => setState(() {
+                                              quantities[e.key] =
+                                                  qty + 1;
+                                            }),
+                                    icon: const Icon(Icons.add),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
                   ),
-                ),
+                  Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      children: [
+                        amountRow('Order Total', total),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: saving ? null : saveOrder,
+                            child: Text(
+                              saving ? 'Saving...' : 'Save Order',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               );
             },
           );
@@ -478,27 +1054,180 @@ class OrderManagementScreen extends StatelessWidget {
       ),
     );
   }
+}
 
-  static Widget _amountRow(String label, double amount) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label),
-          Text(
-            money(amount),
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-        ],
+// EDIT ORDER
+
+class EditOrderDialog extends StatefulWidget {
+  final String orderId;
+  final Map<String, dynamic> orderData;
+
+  const EditOrderDialog({
+    super.key,
+    required this.orderId,
+    required this.orderData,
+  });
+
+  @override
+  State<EditOrderDialog> createState() =>
+      _EditOrderDialogState();
+}
+
+class _EditOrderDialogState extends State<EditOrderDialog> {
+  late List<Map<String, dynamic>> items;
+  bool saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+
+    items = (widget.orderData['items'] as List? ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+  }
+
+  double get total {
+    return items.fold<double>(
+      0,
+      (sum, item) => sum + toAmount(item['lineTotal']),
+    );
+  }
+
+  Future<void> save() async {
+    if (saving || items.isEmpty) return;
+
+    setState(() => saving = true);
+
+    try {
+      final role = await currentRole();
+
+      if (!['admin', 'receptionist'].contains(role)) {
+        throw Exception('Permission denied');
+      }
+
+      final ref =
+          db.collection('orders').doc(widget.orderId);
+
+      await db.runTransaction((tx) async {
+        final snap = await tx.get(ref);
+        final data = snap.data()!;
+
+        if (!canEditOrder(data)) {
+          throw Exception('Order is locked');
+        }
+
+        if (data['updatedAt'] !=
+            widget.orderData['updatedAt']) {
+          throw Exception(
+            'Order changed. Close and reopen Edit.',
+          );
+        }
+
+        final paid = toAmount(data['amountPaid']);
+
+        if (total < paid) {
+          throw Exception('Total cannot be below paid amount');
+        }
+
+        final balance = total - paid;
+
+        tx.update(ref, {
+          'items': items,
+          'totalAmount': total,
+          'balanceDue': balance,
+          'paymentStatus': balance == 0
+              ? 'Paid'
+              : paid > 0
+                  ? 'Partially Paid'
+                  : 'Unpaid',
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      });
+
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      message(context, 'Edit failed: $e');
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Edit Order'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ...items.map((item) {
+              final qty =
+                  toAmount(item['quantity']).toInt();
+
+              final rate = toAmount(item['unitPrice']);
+
+              return Card(
+                child: ListTile(
+                  title: Text(
+                    textValue(item['productName']),
+                  ),
+                  subtitle: Text(
+                    '${money(rate)}\n'
+                    'Total: ${money(item['lineTotal'])}',
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        onPressed: saving || qty <= 1
+                            ? null
+                            : () => setState(() {
+                                  item['quantity'] = qty - 1;
+                                  item['lineTotal'] =
+                                      (qty - 1) * rate;
+                                }),
+                        icon: const Icon(Icons.remove),
+                      ),
+                      Text('$qty'),
+                      IconButton(
+                        onPressed: saving
+                            ? null
+                            : () => setState(() {
+                                  item['quantity'] = qty + 1;
+                                  item['lineTotal'] =
+                                      (qty + 1) * rate;
+                                }),
+                        icon: const Icon(Icons.add),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+            amountRow('New Total', total),
+          ],
+        ),
       ),
+      actions: [
+        TextButton(
+          onPressed: saving
+              ? null
+              : () => Navigator.pop(context),
+          child: const Text('Back'),
+        ),
+        ElevatedButton(
+          onPressed: saving ? null : save,
+          child: Text(
+            saving ? 'Saving...' : 'Save Changes',
+          ),
+        ),
+      ],
     );
   }
 }
 
-// ------------------------------------------------------------
-// ASSIGN DELIVERY BOY DIALOG
-// ------------------------------------------------------------
+// ASSIGN DELIVERY BOY
 
 class AssignDeliveryBoyDialog extends StatefulWidget {
   final String orderId;
@@ -517,54 +1246,56 @@ class AssignDeliveryBoyDialog extends StatefulWidget {
 
 class _AssignDeliveryBoyDialogState
     extends State<AssignDeliveryBoyDialog> {
-  String? selectedStaffId;
+  String? selectedId;
+  String selectedName = '';
   bool saving = false;
 
-  Future<void> assignStaff(
-    String staffId,
-    String staffName,
-  ) async {
+  Future<void> assign() async {
+    if (selectedId == null || saving) return;
+
     setState(() => saving = true);
 
     try {
-      final orderRef = db.collection('orders').doc(widget.orderId);
-      final latestOrder = await orderRef.get();
+      final role = await currentRole();
 
-      if (!latestOrder.exists) {
-        throw Exception('Order not found');
+      if (!['admin', 'receptionist'].contains(role)) {
+        throw Exception('Permission denied');
       }
 
-      final latestData = latestOrder.data()!;
+      final ref =
+          db.collection('orders').doc(widget.orderId);
 
-      if (textValue(latestData['deliveryStatus']).toLowerCase() ==
-              'delivered' ||
-          textValue(latestData['status']).toLowerCase() == 'delivered') {
-        throw Exception('Delivered order cannot be reassigned');
-      }
+      await db.runTransaction((tx) async {
+        final snap = await tx.get(ref);
+        final data = snap.data()!;
 
-      await orderRef.update({
-        'assignedStaffId': staffId,
-        'assignedStaffName': staffName,
-        'assignedAt': FieldValue.serverTimestamp(),
-        'deliveryStatus': 'Assigned',
-        'updatedAt': FieldValue.serverTimestamp(),
+        final staff = await tx.get(
+          db.collection('users').doc(selectedId),
+        );
+
+        if (staff.data()?['active'] != true ||
+            staff.data()?['role'] != 'delivery_boy') {
+          throw Exception('Delivery Boy is inactive');
+        }
+
+        if (data['status'] != 'Confirmed' ||
+            data['finalBillGenerated'] != true ||
+            data['deliveryStatus'] == 'Delivered') {
+          throw Exception('Cannot assign this order');
+        }
+
+        tx.update(ref, {
+          'assignedStaffId': selectedId,
+          'assignedStaffName': selectedName,
+          'assignedAt': FieldValue.serverTimestamp(),
+          'deliveryStatus': 'Assigned',
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
       });
 
-      if (!mounted) return;
-
-      Navigator.pop(context);
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('$staffName assigned successfully'),
-        ),
-      );
+      if (mounted) Navigator.pop(context);
     } catch (e) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Assignment failed: $e')),
-      );
+      message(context, 'Assignment failed: $e');
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -574,635 +1305,77 @@ class _AssignDeliveryBoyDialogState
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Assign Delivery Boy'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: StreamBuilder<QuerySnapshot>(
-          stream: db
-              .collection('users')
-              .where('role', isEqualTo: 'delivery_boy')
-              .snapshots(),
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return Text('Error: ${snapshot.error}');
-            }
+      content: StreamBuilder<QuerySnapshot>(
+        stream: db
+            .collection('users')
+            .where('role', isEqualTo: 'delivery_boy')
+            .where('active', isEqualTo: true)
+            .snapshots(),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Text('${snapshot.error}');
+          }
 
-            if (!snapshot.hasData) {
-              return const Center(
-                child: CircularProgressIndicator(),
+          if (!snapshot.hasData) {
+            return const CircularProgressIndicator();
+          }
+
+          final docs = snapshot.data!.docs;
+
+          if (docs.isEmpty) {
+            return const Text('No active Delivery Boy');
+          }
+
+          return DropdownButtonFormField<String>(
+            value: selectedId,
+            isExpanded: true,
+            items: docs.map((doc) {
+              final data =
+                  doc.data() as Map<String, dynamic>;
+
+              return DropdownMenuItem(
+                value: doc.id,
+                child: Text(
+                  textValue(data['name'], 'Delivery Boy'),
+                ),
               );
-            }
+            }).toList(),
+            onChanged: saving
+                ? null
+                : (value) {
+                    if (value == null) return;
 
-            final staff = snapshot.data!.docs.where((doc) {
-              final data = doc.data() as Map<String, dynamic>;
-              return data['active'] == true;
-            }).toList();
+                    final data = docs
+                        .firstWhere((d) => d.id == value)
+                        .data() as Map<String, dynamic>;
 
-            if (staff.isEmpty) {
-              return const Text('No active Delivery Boy found');
-            }
-
-            return DropdownButtonFormField<String>(
-              value: selectedStaffId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Select Delivery Boy',
-                border: OutlineInputBorder(),
-              ),
-              items: staff.map((doc) {
-                final data = doc.data() as Map<String, dynamic>;
-
-                return DropdownMenuItem<String>(
-                  value: doc.id,
-                  child: Text(
-                    '${textValue(data['name'], 'Delivery Boy')}'
-                    ' - ${textValue(data['phone'])}',
-                  ),
-                );
-              }).toList(),
-              onChanged: saving
-                  ? null
-                  : (value) {
-                      setState(() {
-                        selectedStaffId = value;
-                      });
-                    },
-            );
-          },
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: saving ? null : () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        ElevatedButton(
-          onPressed: saving || selectedStaffId == null
-              ? null
-              : () async {
-                  final selectedDoc = await db
-                      .collection('users')
-                      .doc(selectedStaffId!)
-                      .get();
-
-                  if (!mounted) return;
-
-                  if (!selectedDoc.exists) return;
-
-                  final data = selectedDoc.data()!;
-
-                  if (data['active'] != true ||
-                      data['role'] != 'delivery_boy') {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('This Delivery Boy is not active'),
-                      ),
-                    );
-                    return;
-                  }
-
-                  await assignStaff(
-                    selectedDoc.id,
-                    textValue(data['name'], 'Delivery Boy'),
-                  );
-                },
-          child: Text(saving ? 'Assigning...' : 'Assign Order'),
-        ),
-      ],
-    );
-  }
-}
-
-// ------------------------------------------------------------
-// NEW ORDER SCREEN
-// ------------------------------------------------------------
-
-class NewOrderScreen extends StatefulWidget {
-  const NewOrderScreen({super.key});
-
-  @override
-  State<NewOrderScreen> createState() => _NewOrderScreenState();
-}
-
-class _NewOrderScreenState extends State<NewOrderScreen> {
-  String? selectedRetailerId;
-  Map<String, dynamic>? selectedRetailer;
-
-  final Map<String, int> quantities = {};
-  bool saving = false;
-
-  double get totalAmount {
-    double total = 0;
-
-    quantities.forEach((productId, quantity) {
-      final product = _products[productId];
-      if (product != null) {
-        total += _productPrice(product) * quantity;
-      }
-    });
-
-    return total;
-  }
-
-  final Map<String, Map<String, dynamic>> _products = {};
-
-  double _productPrice(Map<String, dynamic> product) {
-    return toAmount(
-      product['wholesalePrice'] ??
-          product['wholesale_price'] ??
-          product['sellingPrice'] ??
-          product['price'] ??
-          product['mrp'],
-    );
-  }
-
-  String _productName(Map<String, dynamic> product) {
-    return textValue(
-      product['productName'] ?? product['name'] ?? product['title'],
-      'Product',
-    );
-  }
-
-  Future<void> saveOrder() async {
-    if (selectedRetailerId == null || selectedRetailer == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select a retailer')),
-      );
-      return;
-    }
-
-    final selectedItems = <Map<String, dynamic>>[];
-
-    for (final entry in quantities.entries) {
-      if (entry.value <= 0) continue;
-
-      final product = _products[entry.key];
-      if (product == null) continue;
-
-      final price = _productPrice(product);
-      final quantity = entry.value;
-
-      selectedItems.add({
-        'productId': entry.key,
-        'productName': _productName(product),
-        'brandName': textValue(product['brandName'] ?? product['brand']),
-        'quantity': quantity,
-        'unitPrice': price,
-        'lineTotal': price * quantity,
-      });
-    }
-
-    if (selectedItems.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please add at least one product')),
-      );
-      return;
-    }
-
-    setState(() => saving = true);
-
-    try {
-      final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final orderNumber = 'UA-$timestamp';
-      final invoiceNumber = 'UA-INV-$timestamp';
-      final user = FirebaseAuth.instance.currentUser;
-
-      final retailer = selectedRetailer!;
-
-      final orderRef = db.collection('orders').doc();
-
-      await orderRef.set({
-        'orderNumber': orderNumber,
-        'invoiceNumber': invoiceNumber,
-        'retailerId': selectedRetailerId,
-        'retailerName': textValue(
-          retailer['name'] ?? retailer['retailerName'],
-          'Retailer',
-        ),
-        'shopName': textValue(
-          retailer['shopName'] ?? retailer['businessName'],
-        ),
-        'retailerMobile': textValue(
-          retailer['mobile'] ?? retailer['phone'] ?? retailer['mobileNumber'],
-        ),
-        'retailerAddress': textValue(retailer['address']),
-        'items': selectedItems,
-        'totalAmount': totalAmount,
-        'amountPaid': 0,
-        'balanceDue': totalAmount,
-        'paymentStatus': 'Unpaid',
-        'status': 'Pending',
-        'createdBy': user?.uid ?? '',
-        'createdByName': user?.phoneNumber ?? 'Admin',
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Order created successfully')),
-      );
-
-      Navigator.pop(context);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error saving order: $e')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Create New Order'),
-        backgroundColor: Colors.blue.shade800,
-        foregroundColor: Colors.white,
-      ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: db.collection('products').snapshots(),
-        builder: (context, productSnapshot) {
-          if (productSnapshot.hasError) {
-            return Center(
-              child: Text('Products error: ${productSnapshot.error}'),
-            );
-          }
-
-          if (!productSnapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          _products.clear();
-
-          for (final doc in productSnapshot.data!.docs) {
-            final product = doc.data() as Map<String, dynamic>;
-            _products[doc.id] = product;
-          }
-
-          return StreamBuilder<QuerySnapshot>(
-            stream: db.collection('retailers').snapshots(),
-            builder: (context, retailerSnapshot) {
-              if (retailerSnapshot.hasError) {
-                return Center(
-                  child: Text('Retailers error: ${retailerSnapshot.error}'),
-                );
-              }
-
-              if (!retailerSnapshot.hasData) {
-                return const Center(child: CircularProgressIndicator());
-              }
-
-              final retailers = retailerSnapshot.data!.docs;
-
-              return Column(
-                children: [
-                  Expanded(
-                    child: ListView(
-                      padding: const EdgeInsets.all(14),
-                      children: [
-                        const Text(
-                          'Select Retailer',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        DropdownButtonFormField<String>(
-                          value: selectedRetailerId,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            border: OutlineInputBorder(),
-                            hintText: 'Choose Retailer',
-                          ),
-                          items: retailers.map((doc) {
-                            final retailer =
-                                doc.data() as Map<String, dynamic>;
-
-                            final name = textValue(
-                              retailer['shopName'] ??
-                                  retailer['name'] ??
-                                  retailer['retailerName'],
-                              'Retailer',
-                            );
-
-                            return DropdownMenuItem<String>(
-                              value: doc.id,
-                              child: Text(name),
-                            );
-                          }).toList(),
-                          onChanged: (value) {
-                            setState(() {
-                              selectedRetailerId = value;
-                              selectedRetailer = value == null
-                                  ? null
-                                  : retailers
-                                      .firstWhere((doc) => doc.id == value)
-                                      .data() as Map<String, dynamic>;
-                            });
-                          },
-                        ),
-                        const SizedBox(height: 22),
-                        const Text(
-                          'Select Products and Quantity',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        if (_products.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.all(20),
-                            child: Text('No products available'),
-                          ),
-                        ..._products.entries.map((entry) {
-                          final id = entry.key;
-                          final product = entry.value;
-                          final quantity = quantities[id] ?? 0;
-                          final price = _productPrice(product);
-
-                          return Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(10),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          _productName(product),
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                        Text(
-                                          textValue(
-                                            product['brandName'] ??
-                                                product['brand'],
-                                          ),
-                                        ),
-                                        Text('Price: ${money(price)}'),
-                                      ],
-                                    ),
-                                  ),
-                                  IconButton(
-                                    onPressed: quantity <= 0
-                                        ? null
-                                        : () {
-                                            setState(() {
-                                              quantities[id] = quantity - 1;
-                                            });
-                                          },
-                                    icon: const Icon(
-                                      Icons.remove_circle_outline,
-                                    ),
-                                  ),
-                                  Text(
-                                    '$quantity',
-                                    style: const TextStyle(
-                                      fontSize: 17,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  IconButton(
-                                    onPressed: () {
-                                      setState(() {
-                                        quantities[id] = quantity + 1;
-                                      });
-                                    },
-                                    icon: const Icon(
-                                      Icons.add_circle_outline,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        }),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade100,
-                      border: Border(
-                        top: BorderSide(color: Colors.grey.shade300),
-                      ),
-                    ),
-                    child: Column(
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text(
-                              'Order Total',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Text(
-                              money(totalAmount),
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton.icon(
-                            onPressed: saving ? null : saveOrder,
-                            icon: const Icon(Icons.save),
-                            label: Text(
-                              saving ? 'Saving...' : 'Save Order',
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            },
+                    setState(() {
+                      selectedId = value;
+                      selectedName = textValue(data['name']);
+                    });
+                  },
           );
         },
       ),
-    );
-  }
-}
-
-// ------------------------------------------------------------
-// EDIT ORDER DIALOG
-// ------------------------------------------------------------
-
-class EditOrderDialog extends StatefulWidget {
-  final String orderId;
-  final Map<String, dynamic> orderData;
-
-  const EditOrderDialog({
-    super.key,
-    required this.orderId,
-    required this.orderData,
-  });
-
-  @override
-  State<EditOrderDialog> createState() => _EditOrderDialogState();
-}
-
-class _EditOrderDialogState extends State<EditOrderDialog> {
-  late List<Map<String, dynamic>> items;
-  bool saving = false;
-
-  @override
-  void initState() {
-    super.initState();
-
-    final rawItems = widget.orderData['items'] as List? ?? [];
-
-    items = rawItems.map((item) {
-      return Map<String, dynamic>.from(item as Map);
-    }).toList();
-  }
-
-  double get total {
-    double value = 0;
-
-    for (final item in items) {
-      value += toAmount(item['lineTotal']);
-    }
-
-    return value;
-  }
-
-  Future<void> saveChanges() async {
-    setState(() => saving = true);
-
-    try {
-      final oldPaid = toAmount(widget.orderData['amountPaid']);
-      final balance = total - oldPaid;
-
-      await db.collection('orders').doc(widget.orderId).update({
-        'items': items,
-        'totalAmount': total,
-        'balanceDue': balance < 0 ? 0 : balance,
-        'paymentStatus': balance <= 0
-            ? 'Paid'
-            : oldPaid > 0
-                ? 'Partially Paid'
-                : 'Unpaid',
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-
-      if (mounted) Navigator.pop(context);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Update failed: $e')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Edit Order'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            ...List.generate(items.length, (index) {
-              final item = items[index];
-              final quantity = toAmount(item['quantity']).toInt();
-              final price = toAmount(item['unitPrice']);
-
-              return Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        textValue(item['productName'], 'Product'),
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      Row(
-                        children: [
-                          const Text('Quantity: '),
-                          IconButton(
-                            onPressed: quantity <= 1
-                                ? null
-                                : () {
-                                    setState(() {
-                                      item['quantity'] = quantity - 1;
-                                      item['lineTotal'] =
-                                          (quantity - 1) * price;
-                                    });
-                                  },
-                            icon: const Icon(Icons.remove),
-                          ),
-                          Text('$quantity'),
-                          IconButton(
-                            onPressed: () {
-                              setState(() {
-                                item['quantity'] = quantity + 1;
-                                item['lineTotal'] =
-                                    (quantity + 1) * price;
-                              });
-                            },
-                            icon: const Icon(Icons.add),
-                          ),
-                        ],
-                      ),
-                      Text('Price: ${money(price)}'),
-                      Text('Total: ${money(item['lineTotal'])}'),
-                    ],
-                  ),
-                ),
-              );
-            }),
-            const SizedBox(height: 8),
-            Text(
-              'New Total: ${money(total)}',
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 17,
-              ),
-            ),
-          ],
-        ),
-      ),
       actions: [
         TextButton(
-          onPressed: saving ? null : () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          onPressed: saving
+              ? null
+              : () => Navigator.pop(context),
+          child: const Text('Back'),
         ),
         ElevatedButton(
-          onPressed: saving ? null : saveChanges,
-          child: Text(saving ? 'Saving...' : 'Save Changes'),
+          onPressed: saving || selectedId == null
+              ? null
+              : assign,
+          child: const Text('Assign Order'),
         ),
       ],
     );
   }
 }
 
-// ------------------------------------------------------------
-// PAYMENT COLLECTION DIALOG
-// ------------------------------------------------------------
+// RECEIVE PENDING PAYMENT
 
 class PaymentDialog extends StatefulWidget {
   final String orderId;
@@ -1215,89 +1388,90 @@ class PaymentDialog extends StatefulWidget {
   });
 
   @override
-  State<PaymentDialog> createState() => _PaymentDialogState();
+  State<PaymentDialog> createState() =>
+      _PaymentDialogState();
 }
 
 class _PaymentDialogState extends State<PaymentDialog> {
-  final amountController = TextEditingController();
-  String paymentMode = 'Cash';
+  final controller = TextEditingController();
+
+  String mode = 'Cash';
   bool saving = false;
 
   @override
   void dispose() {
-    amountController.dispose();
+    controller.dispose();
     super.dispose();
   }
 
-  Future<void> collectPayment() async {
-    final amount = toAmount(amountController.text);
-    final total = toAmount(widget.orderData['totalAmount']);
-    final oldPaid = toAmount(widget.orderData['amountPaid']);
-    final balance = total - oldPaid;
+  Future<void> receivePayment() async {
+    if (saving) return;
 
-    if (amount <= 0 || amount > balance) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Enter a valid amount within the balance'),
-        ),
-      );
+    final amount =
+        double.tryParse(controller.text.trim());
+
+    if (amount == null ||
+        !amount.isFinite ||
+        amount <= 0) {
+      message(context, 'Enter valid amount');
       return;
     }
 
     setState(() => saving = true);
 
     try {
-      final user = FirebaseAuth.instance.currentUser;
-      final orderRef = db.collection('orders').doc(widget.orderId);
+      final role = await currentRole();
+
+      final userDoc =
+          await db.collection('users').doc(uid).get();
+
+      final orderRef =
+          db.collection('orders').doc(widget.orderId);
+
       final paymentRef = db.collection('payments').doc();
 
-      await db.runTransaction((transaction) async {
-        final orderSnapshot = await transaction.get(orderRef);
+      await db.runTransaction((tx) async {
+        final snap = await tx.get(orderRef);
+        final data = snap.data()!;
 
-        if (!orderSnapshot.exists) {
-          throw Exception('Order not found');
+        if (data['finalBillGenerated'] != true ||
+            data['status'] == 'Cancelled') {
+          throw Exception('Final bill required');
         }
 
-        final current = orderSnapshot.data() as Map<String, dynamic>;
-        final currentPaid = toAmount(current['amountPaid']);
-        final currentTotal = toAmount(current['totalAmount']);
-        final newPaid = currentPaid + amount;
-        final newBalance = currentTotal - newPaid;
+        if (amount > toAmount(data['balanceDue'])) {
+          throw Exception('Amount exceeds balance');
+        }
 
-        transaction.set(paymentRef, {
+        tx.set(paymentRef, {
           'orderId': widget.orderId,
-          'orderNumber': textValue(current['orderNumber']),
-          'retailerName': textValue(current['retailerName']),
-          'shopName': textValue(current['shopName']),
-          'retailerMobile': textValue(current['retailerMobile']),
-          'totalAmount': currentTotal,
-          'previousAmountPaid': currentPaid,
+          'orderNumber': textValue(data['orderNumber']),
+          'retailerName': textValue(data['retailerName']),
+          'shopName': textValue(data['shopName']),
+          'retailerMobile': textValue(data['retailerMobile']),
           'amountReceived': amount,
-          'balanceAfterPayment':
-              newBalance < 0 ? 0 : newBalance,
-          'paymentMode': paymentMode,
-          'collectorId': user?.uid ?? '',
-          'collectorName': user?.phoneNumber ?? 'Admin',
+          'paymentMode': mode,
+          'collectorId': uid,
+          'collectorName': textValue(
+            userDoc.data()?['name'],
+            role,
+          ),
+          'collectorRole': role,
+          'status': 'Pending',
           'createdAt': FieldValue.serverTimestamp(),
-        });
-
-        transaction.update(orderRef, {
-          'amountPaid': newPaid,
-          'balanceDue': newBalance < 0 ? 0 : newBalance,
-          'paymentStatus': newBalance <= 0
-              ? 'Paid'
-              : 'Partially Paid',
-          'updatedAt': FieldValue.serverTimestamp(),
         });
       });
 
-      if (mounted) Navigator.pop(context);
-    } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Payment failed: $e')),
+        message(
+          context,
+          'Payment received. Pending Admin approval.',
         );
+
+        Navigator.pop(context);
       }
+    } catch (e) {
+      message(context, 'Payment failed: $e');
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -1305,75 +1479,83 @@ class _PaymentDialogState extends State<PaymentDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final total = toAmount(widget.orderData['totalAmount']);
-    final paid = toAmount(widget.orderData['amountPaid']);
-    final balance = total - paid;
-
     return AlertDialog(
-      title: const Text('Collect Payment'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Total: ${money(total)}'),
-          Text('Already Paid: ${money(paid)}'),
-          Text('Balance: ${money(balance)}'),
-          const SizedBox(height: 14),
-          TextField(
-            controller: amountController,
-            keyboardType: const TextInputType.numberWithOptions(
-              decimal: true,
+      title: const Text('Receive Payment'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            amountRow(
+              'Balance Due',
+              widget.orderData['balanceDue'],
             ),
-            decoration: const InputDecoration(
-              labelText: 'Payment Amount',
-              prefixText: '₹ ',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            value: paymentMode,
-            decoration: const InputDecoration(
-              labelText: 'Payment Mode',
-              border: OutlineInputBorder(),
-            ),
-            items: const [
-              DropdownMenuItem(value: 'Cash', child: Text('Cash')),
-              DropdownMenuItem(value: 'UPI', child: Text('UPI')),
-              DropdownMenuItem(
-                value: 'Bank Transfer',
-                child: Text('Bank Transfer'),
+            const SizedBox(height: 10),
+            TextField(
+              controller: controller,
+              enabled: !saving,
+              keyboardType:
+                  const TextInputType.numberWithOptions(
+                decimal: true,
               ),
-              DropdownMenuItem(
-                value: 'Cheque',
-                child: Text('Cheque'),
+              decoration: const InputDecoration(
+                labelText: 'Payment Amount',
+                prefixText: '₹ ',
+                border: OutlineInputBorder(),
               ),
-            ],
-            onChanged: (value) {
-              if (value != null) {
-                setState(() => paymentMode = value);
-              }
-            },
-          ),
-        ],
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: mode,
+              decoration: const InputDecoration(
+                labelText: 'Payment Mode',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                'Cash',
+                'UPI',
+                'Bank Transfer',
+                'Cheque',
+              ].map((m) {
+                return DropdownMenuItem(
+                  value: m,
+                  child: Text(m),
+                );
+              }).toList(),
+              onChanged: saving
+                  ? null
+                  : (value) {
+                      if (value != null) {
+                        setState(() => mode = value);
+                      }
+                    },
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Payment will remain Pending until Admin approval.',
+              style: TextStyle(color: Colors.orange),
+            ),
+          ],
+        ),
       ),
       actions: [
         TextButton(
-          onPressed: saving ? null : () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          onPressed: saving
+              ? null
+              : () => Navigator.pop(context),
+          child: const Text('Back'),
         ),
         ElevatedButton(
-          onPressed: saving ? null : collectPayment,
-          child: Text(saving ? 'Saving...' : 'Save Payment'),
+          onPressed: saving ? null : receivePayment,
+          child: Text(
+            saving ? 'Saving...' : 'Receive Payment',
+          ),
         ),
       ],
     );
   }
 }
 
-// ------------------------------------------------------------
-// PAYMENT HISTORY DIALOG
-// ------------------------------------------------------------
+// PAYMENT HISTORY AND ADMIN APPROVAL
 
 class PaymentHistoryDialog extends StatelessWidget {
   final String orderId;
@@ -1383,86 +1565,233 @@ class PaymentHistoryDialog extends StatelessWidget {
     required this.orderId,
   });
 
+  Future<void> reviewPayment(
+    String paymentId,
+    bool approve,
+  ) async {
+    if (await currentRole() != 'admin') {
+      throw Exception('Only Admin can approve payments');
+    }
+
+    final paymentRef =
+        db.collection('payments').doc(paymentId);
+
+    await db.runTransaction((tx) async {
+      final paymentSnap = await tx.get(paymentRef);
+
+      final payment = paymentSnap.data()!;
+
+      if (payment['status'] != 'Pending') {
+        throw Exception('Payment already processed');
+      }
+
+      if (!approve) {
+        tx.update(paymentRef, {
+          'status': 'Rejected',
+          'reviewedBy': uid,
+          'reviewedAt': FieldValue.serverTimestamp(),
+        });
+
+        return;
+      }
+
+      final orderRef = db
+          .collection('orders')
+          .doc(textValue(payment['orderId']));
+
+      final orderSnap = await tx.get(orderRef);
+      final order = orderSnap.data()!;
+
+      if (order['status'] == 'Cancelled' ||
+          order['finalBillGenerated'] != true) {
+        throw Exception('Invalid billed order');
+      }
+
+      final amount = toAmount(payment['amountReceived']);
+      final paid = toAmount(order['amountPaid']);
+      final total = toAmount(order['totalAmount']);
+
+      if (amount <= 0 || paid + amount > total) {
+        throw Exception('Payment exceeds remaining balance');
+      }
+
+      final newPaid = paid + amount;
+      final balance = total - newPaid;
+
+      tx.update(orderRef, {
+        'amountPaid': newPaid,
+        'balanceDue': balance,
+        'paymentStatus': balance == 0
+            ? 'Paid'
+            : 'Partially Paid',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      tx.update(paymentRef, {
+        'status': 'Approved',
+        'reviewedBy': uid,
+        'reviewedAt': FieldValue.serverTimestamp(),
+        'balanceAfterPayment': balance,
+      });
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Payment History'),
       content: SizedBox(
         width: double.maxFinite,
-        height: 350,
-        child: StreamBuilder<QuerySnapshot>(
-          stream: db
-              .collection('payments')
-              .where('orderId', isEqualTo: orderId)
-              .snapshots(),
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return Text('Error: ${snapshot.error}');
+        height: 400,
+        child: FutureBuilder<String>(
+          future: currentRole(),
+          builder: (context, roleSnapshot) {
+            if (roleSnapshot.hasError) {
+              return Text('${roleSnapshot.error}');
             }
 
-            if (!snapshot.hasData) {
+            if (!roleSnapshot.hasData) {
               return const Center(
                 child: CircularProgressIndicator(),
               );
             }
 
-            final docs = snapshot.data!.docs.toList();
+            final admin = roleSnapshot.data == 'admin';
 
-            docs.sort((a, b) {
-              final aData = a.data() as Map<String, dynamic>;
-              final bData = b.data() as Map<String, dynamic>;
+            return StreamBuilder<QuerySnapshot>(
+              stream: db
+                  .collection('payments')
+                  .where('orderId', isEqualTo: orderId)
+                  .snapshots(),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Text('${snapshot.error}');
+                }
 
-              final aTime = aData['createdAt'];
-              final bTime = bData['createdAt'];
+                if (!snapshot.hasData) {
+                  return const Center(
+                    child: CircularProgressIndicator(),
+                  );
+                }
 
-              final aDate = aTime is Timestamp
-                  ? aTime.toDate()
-                  : DateTime.fromMillisecondsSinceEpoch(0);
+                final docs = snapshot.data!.docs;
 
-              final bDate = bTime is Timestamp
-                  ? bTime.toDate()
-                  : DateTime.fromMillisecondsSinceEpoch(0);
+                if (docs.isEmpty) {
+                  return const Center(
+                    child: Text('No payment records'),
+                  );
+                }
 
-              return bDate.compareTo(aDate);
-            });
+                return ListView(
+                  children: docs.map((doc) {
+                    final p =
+                        doc.data() as Map<String, dynamic>;
 
-            if (docs.isEmpty) {
-              return const Center(
-                child: Text('No payment records found'),
-              );
-            }
+                    final status = textValue(
+                      p['status'],
+                      'Legacy Record',
+                    );
 
-            return ListView.builder(
-              itemCount: docs.length,
-              itemBuilder: (context, index) {
-                final payment =
-                    docs[index].data() as Map<String, dynamic>;
+                    return Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Column(
+                          crossAxisAlignment:
+                              CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              money(p['amountReceived']),
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            Text(
+                              'Received By: '
+                              '${textValue(p['collectorName'])}',
+                            ),
+                            Text(
+                              'Mode: ${textValue(p['paymentMode'])}',
+                            ),
+                            Text(
+                              'Status: $status',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: status == 'Pending'
+                                    ? Colors.orange
+                                    : status == 'Rejected'
+                                        ? Colors.red
+                                        : Colors.green,
+                              ),
+                            ),
+                            if (admin && status == 'Pending')
+                              Wrap(
+                                spacing: 8,
+                                children: [
+                                  ElevatedButton(
+                                    style:
+                                        ElevatedButton.styleFrom(
+                                      backgroundColor:
+                                          Colors.green,
+                                      foregroundColor:
+                                          Colors.white,
+                                    ),
+                                    onPressed: () async {
+                                      if (!await ask(
+                                        context,
+                                        'Approve Payment',
+                                        'Approve this payment?',
+                                      )) return;
 
-                final date = payment['createdAt'] is Timestamp
-                    ? (payment['createdAt'] as Timestamp)
-                        .toDate()
-                        .toString()
-                        .substring(0, 16)
-                    : 'Date unavailable';
+                                      await perform(
+                                        context,
+                                        () async {
+                                          await reviewPayment(
+                                            doc.id,
+                                            true,
+                                          );
 
-                return Card(
-                  child: ListTile(
-                    leading: const CircleAvatar(
-                      child: Icon(Icons.currency_rupee),
-                    ),
-                    title: Text(
-                      money(payment['amountReceived']),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
+                                          message(
+                                            context,
+                                            'Payment approved',
+                                          );
+                                        },
+                                      );
+                                    },
+                                    child: const Text('Approve'),
+                                  ),
+                                  OutlinedButton(
+                                    onPressed: () async {
+                                      if (!await ask(
+                                        context,
+                                        'Reject Payment',
+                                        'Reject this payment?',
+                                      )) return;
+
+                                      await perform(
+                                        context,
+                                        () async {
+                                          await reviewPayment(
+                                            doc.id,
+                                            false,
+                                          );
+
+                                          message(
+                                            context,
+                                            'Payment rejected',
+                                          );
+                                        },
+                                      );
+                                    },
+                                    child: const Text('Reject'),
+                                  ),
+                                ],
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                    subtitle: Text(
-                      'Mode: ${textValue(payment['paymentMode'])}\n'
-                      'Date: $date\n'
-                      'Balance: ${money(payment['balanceAfterPayment'])}',
-                    ),
-                    isThreeLine: true,
-                  ),
+                    );
+                  }).toList(),
                 );
               },
             );
