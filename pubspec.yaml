@@ -3,7 +3,7 @@ name: unique_agency
 description: Unique Agency FMCG Distribution App
 publish_to: 'none'
 
-version: 1.0.0+2
+version: 1.0.0+3
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -30,6 +30,8 @@ dependencies:
   thermal_printer_plus: ^1.0.13
 
   geolocator: ^13.0.2
+
+  video_player: ^2.9.2
 
 dev_dependencies:
   flutter_test:
