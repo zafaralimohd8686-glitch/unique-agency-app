@@ -14,6 +14,7 @@ import 'stock_screen.dart';
 import 'retailer_screen.dart';
 import 'order_management_screen.dart';
 import 'staff_management_screen.dart';
+import 'payment_management_screen.dart';
 
 const String cloudinaryCloudName = 'uq1xlf3j';
 const String cloudinaryUploadPreset = 'unique_agency_products';
@@ -475,6 +476,8 @@ class RoleDashboard extends StatelessWidget {
     required Color color,
     required VoidCallback onTap,
   }) {
+    final isPayment = title == 'Payments';
+
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(21),
@@ -483,7 +486,11 @@ class RoleDashboard extends StatelessWidget {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(21),
-          border: Border.all(color: color.withValues(alpha: 0.12)),
+          border: Border.all(
+            color: isPayment
+                ? const Color(0xFFD4AF37)
+                : color.withValues(alpha: 0.12),
+          ),
           boxShadow: [
             BoxShadow(
               color: color.withValues(alpha: 0.13),
@@ -505,7 +512,13 @@ class RoleDashboard extends StatelessWidget {
                 ),
                 borderRadius: BorderRadius.circular(17),
               ),
-              child: Icon(icon, color: Colors.white, size: 28),
+              child: Icon(
+                icon,
+                color: isPayment
+                    ? const Color(0xFFFFD66B)
+                    : Colors.white,
+                size: 28,
+              ),
             ),
             const SizedBox(height: 14),
             Text(
@@ -812,6 +825,24 @@ class RoleDashboard extends StatelessWidget {
                           ),
                         ),
                       ),
+
+                      // NEW PAYMENT MANAGEMENT
+
+                      dashboardCard(
+                        context,
+                        title: 'Payments',
+                        subtitle: 'Collection & Approval',
+                        icon: Icons.account_balance_wallet_rounded,
+                        color: const Color(0xFF08275D),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                const PaymentManagementScreen(),
+                          ),
+                        ),
+                      ),
+
                       dashboardCard(
                         context,
                         title: 'Staff',
