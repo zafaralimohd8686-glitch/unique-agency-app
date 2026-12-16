@@ -27,14 +27,17 @@ String get uid {
 Future<String> currentRole() async {
   final doc = await db.collection('users').doc(uid).get();
   final data = doc.data() ?? {};
+
   if (data['active'] != true) {
     throw Exception('Account is inactive');
   }
+
   return textValue(data['role']);
 }
 
 void message(BuildContext context, String value) {
   if (!context.mounted) return;
+
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(content: Text(value)),
   );
@@ -54,7 +57,24 @@ Future<void> perform(
 bool canEditOrder(Map<String, dynamic> data) {
   return ['Pending', 'Confirmed'].contains(data['status']) &&
       data['finalBillGenerated'] != true &&
+      data['stockDeducted'] != true &&
       data['deliveryStatus'] != 'Delivered';
+}
+
+String dateText(dynamic value) {
+  if (value is! Timestamp) return 'Not available';
+
+  final d = value.toDate();
+
+  return '${d.day}/${d.month}/${d.year} '
+      '${d.hour.toString().padLeft(2, '0')}:'
+      '${d.minute.toString().padLeft(2, '0')}';
+}
+
+int timeValue(dynamic value) {
+  return value is Timestamp
+      ? value.millisecondsSinceEpoch
+      : 0;
 }
 
 Future<bool> ask(
@@ -82,6 +102,10 @@ Future<bool> ask(
       false;
 }
 
+// ==================================================
+// ORDER MANAGEMENT
+// ==================================================
+
 class OrderManagementScreen extends StatelessWidget {
   const OrderManagementScreen({super.key});
 
@@ -96,7 +120,11 @@ class OrderManagementScreen extends StatelessWidget {
 
     await db.runTransaction((tx) async {
       final snap = await tx.get(ref);
-      final data = snap.data()!;
+      final data = snap.data();
+
+      if (data == null) {
+        throw Exception('Order not found');
+      }
 
       if (data['status'] != 'Pending' ||
           data['confirmed'] == true ||
@@ -125,7 +153,11 @@ class OrderManagementScreen extends StatelessWidget {
 
     await db.runTransaction((tx) async {
       final snap = await tx.get(ref);
-      final data = snap.data()!;
+      final data = snap.data();
+
+      if (data == null) {
+        throw Exception('Order not found');
+      }
 
       if (!canEditOrder(data)) {
         throw Exception('Order cannot be cancelled');
@@ -144,25 +176,40 @@ class OrderManagementScreen extends StatelessWidget {
     });
   }
 
+  // ==================================================
+  // AUTOMATIC SERIAL NUMBER AND FINAL BILLING
+  // ADMIN ONLY
+  // ==================================================
+
   Future<void> generateFinalBill(String orderId) async {
     final role = await currentRole();
 
-    if (!['admin', 'receptionist'].contains(role)) {
-      throw Exception('Permission denied');
+    if (role != 'admin') {
+      throw Exception(
+        'Only Admin can generate final bill',
+      );
     }
 
-    final orderRef = db.collection('orders').doc(orderId);
+    final adminId = uid;
+
+    final orderRef =
+        db.collection('orders').doc(orderId);
+
+    final counterRef =
+        db.collection('counters').doc('invoice');
 
     await db.runTransaction((tx) async {
       final orderSnap = await tx.get(orderRef);
+      final counterSnap = await tx.get(counterRef);
 
-      if (!orderSnap.exists) {
+      final data = orderSnap.data();
+
+      if (data == null) {
         throw Exception('Order not found');
       }
 
-      final data = orderSnap.data()!;
-
-      if (data['finalBillGenerated'] == true) {
+      if (data['finalBillGenerated'] == true ||
+          data['stockDeducted'] == true) {
         throw Exception('Final bill already generated');
       }
 
@@ -171,6 +218,16 @@ class OrderManagementScreen extends StatelessWidget {
           data['deliveryStatus'] == 'Delivered') {
         throw Exception('Confirm the order first');
       }
+
+      final lastNumber = counterSnap.exists
+          ? counterSnap.data()!['lastNumber']
+          : 0;
+
+      if (lastNumber is! int || lastNumber < 0) {
+        throw Exception('Invalid invoice counter');
+      }
+
+      final nextNumber = lastNumber + 1;
 
       final rawItems = data['items'];
 
@@ -182,7 +239,8 @@ class OrderManagementScreen extends StatelessWidget {
       final names = <String, String>{};
 
       for (final raw in rawItems) {
-        final item = Map<String, dynamic>.from(raw as Map);
+        final item =
+            Map<String, dynamic>.from(raw as Map);
 
         final productId = textValue(item['productId']);
         final quantity = item['quantity'];
@@ -202,7 +260,7 @@ class OrderManagementScreen extends StatelessWidget {
 
       final balances = <String, int>{};
 
-      // Read all stock documents before any writes.
+      // Read all stock before writing.
 
       for (final entry in quantities.entries) {
         final stockRef =
@@ -232,12 +290,16 @@ class OrderManagementScreen extends StatelessWidget {
         final historyRef =
             db.collection('stock_history').doc();
 
-        tx.set(stockRef, {
-          'productId': entry.key,
-          'productName': names[entry.key],
-          'quantity': balances[entry.key],
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
+        tx.set(
+          stockRef,
+          {
+            'productId': entry.key,
+            'productName': names[entry.key],
+            'quantity': balances[entry.key],
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
 
         tx.set(historyRef, {
           'productId': entry.key,
@@ -247,15 +309,26 @@ class OrderManagementScreen extends StatelessWidget {
           'balance': balances[entry.key],
           'orderId': orderId,
           'reason': 'Final Billing',
-          'createdBy': uid,
+          'createdBy': adminId,
           'createdAt': FieldValue.serverTimestamp(),
         });
       }
 
+      // Save automatic invoice counter.
+
+      tx.set(counterRef, {
+        'lastNumber': nextNumber,
+        'lastOrderId': orderId,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      // Save final invoice number.
+
       tx.update(orderRef, {
+        'invoiceNumber': nextNumber.toString(),
         'finalBillGenerated': true,
         'stockDeducted': true,
-        'finalBillBy': uid,
+        'finalBillBy': adminId,
         'finalBillAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
@@ -284,11 +357,9 @@ class OrderManagementScreen extends StatelessWidget {
         }
 
         final role = roleSnapshot.data!;
+        final admin = role == 'admin';
 
-        final manager =
-            role == 'admin' || role == 'receptionist';
-
-        if (!manager) {
+        if (!['admin', 'receptionist'].contains(role)) {
           return const Scaffold(
             body: Center(child: Text('Access denied')),
           );
@@ -313,7 +384,8 @@ class OrderManagementScreen extends StatelessWidget {
             icon: const Icon(Icons.add_shopping_cart),
             label: const Text('New Order'),
           ),
-          body: StreamBuilder<QuerySnapshot>(
+          body: StreamBuilder<
+              QuerySnapshot<Map<String, dynamic>>>(
             stream: db.collection('orders').snapshots(),
             builder: (context, snapshot) {
               if (snapshot.hasError) {
@@ -330,24 +402,12 @@ class OrderManagementScreen extends StatelessWidget {
 
               final docs = snapshot.data!.docs.toList();
 
-              docs.sort((a, b) {
-                final ad =
-                    a.data() as Map<String, dynamic>;
-                final bd =
-                    b.data() as Map<String, dynamic>;
-
-                final at = ad['createdAt'];
-                final bt = bd['createdAt'];
-
-                return (bt is Timestamp
-                        ? bt.millisecondsSinceEpoch
-                        : 0)
+              docs.sort(
+                (a, b) => timeValue(b.data()['createdAt'])
                     .compareTo(
-                  at is Timestamp
-                      ? at.millisecondsSinceEpoch
-                      : 0,
-                );
-              });
+                  timeValue(a.data()['createdAt']),
+                ),
+              );
 
               if (docs.isEmpty) {
                 return const Center(
@@ -362,9 +422,7 @@ class OrderManagementScreen extends StatelessWidget {
                 itemCount: docs.length,
                 itemBuilder: (context, index) {
                   final doc = docs[index];
-
-                  final data =
-                      doc.data() as Map<String, dynamic>;
+                  final data = doc.data();
 
                   final status =
                       textValue(data['status'], 'Pending');
@@ -374,9 +432,15 @@ class OrderManagementScreen extends StatelessWidget {
 
                   final cancelled = status == 'Cancelled';
 
+                  final deliveryStatus =
+                      textValue(data['deliveryStatus']);
+
                   final delivered =
-                      data['deliveryStatus'] == 'Delivered' ||
+                      deliveryStatus == 'Delivered' ||
                       status == 'Delivered';
+
+                  final pickedUp =
+                      deliveryStatus == 'Picked Up';
 
                   final editable = canEditOrder(data);
 
@@ -395,31 +459,73 @@ class OrderManagementScreen extends StatelessWidget {
                         crossAxisAlignment:
                             CrossAxisAlignment.start,
                         children: [
+
+                          // DISPLAY BILL SERIAL NUMBER
+
+                          if (billed)
+                            Container(
+                              width: double.infinity,
+                              padding:
+                                  const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: Colors.blue.shade800,
+                                borderRadius:
+                                    BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                'BILL NO. ${textValue(data['invoiceNumber'], doc.id)}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 23,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            )
+                          else
+                            const Text(
+                              'ORDER - BILL PENDING',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.orange,
+                              ),
+                            ),
+
+                          const SizedBox(height: 8),
+
                           Text(
-                            textValue(
-                              data['orderNumber'],
-                              'Order',
-                            ),
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
+                            'Order Date: ${dateText(data['createdAt'])}',
                           ),
+
+                          if (billed)
+                            Text(
+                              'Bill Date: ${dateText(data['finalBillAt'])}',
+                            ),
+
                           const Divider(),
+
                           Text(
                             textValue(data['retailerName']),
                             style: const TextStyle(
                               fontWeight: FontWeight.bold,
-                              fontSize: 16,
+                              fontSize: 17,
                             ),
                           ),
+
                           Text(
                             'Shop: ${textValue(data['shopName'])}',
                           ),
+
                           Text(
                             'Mobile: ${textValue(data['retailerMobile'])}',
                           ),
+
+                          Text(
+                            'Address: ${textValue(data['retailerAddress'])}',
+                          ),
+
                           const SizedBox(height: 8),
+
                           Text(
                             'Order Status: $status',
                             style: TextStyle(
@@ -431,12 +537,15 @@ class OrderManagementScreen extends StatelessWidget {
                                       : Colors.orange,
                             ),
                           ),
+
                           Text(
                             'Billing: ${billed ? "Completed" : "Pending"}',
                           ),
+
                           Text(
                             'Payment: ${textValue(data['paymentStatus'], 'Unpaid')}',
                           ),
+
                           const SizedBox(height: 8),
 
                           if (editable)
@@ -466,6 +575,7 @@ class OrderManagementScreen extends StatelessWidget {
                                           await confirmOrder(
                                             doc.id,
                                           );
+
                                           message(
                                             context,
                                             'Order confirmed',
@@ -480,6 +590,7 @@ class OrderManagementScreen extends StatelessWidget {
                                       'Accept / Confirm',
                                     ),
                                   ),
+
                                 OutlinedButton.icon(
                                   onPressed: () {
                                     showDialog(
@@ -494,6 +605,7 @@ class OrderManagementScreen extends StatelessWidget {
                                   icon: const Icon(Icons.edit),
                                   label: const Text('Edit'),
                                 ),
+
                                 OutlinedButton.icon(
                                   style:
                                       OutlinedButton.styleFrom(
@@ -509,9 +621,8 @@ class OrderManagementScreen extends StatelessWidget {
                                     await perform(
                                       context,
                                       () async {
-                                        await cancelOrder(
-                                          doc.id,
-                                        );
+                                        await cancelOrder(doc.id);
+
                                         message(
                                           context,
                                           'Order cancelled',
@@ -561,28 +672,41 @@ class OrderManagementScreen extends StatelessWidget {
                             'Total Amount',
                             data['totalAmount'],
                           ),
+
                           amountRow(
                             'Approved Payment',
                             data['amountPaid'],
                           ),
+
                           amountRow(
                             'Balance Due',
                             data['balanceDue'],
                           ),
 
-                          if (!cancelled &&
+                          // FINAL BILL - ADMIN ONLY
+
+                          if (admin &&
+                              !cancelled &&
                               status == 'Confirmed' &&
                               !billed &&
-                              !delivered)
+                              !delivered &&
+                              data['stockDeducted'] != true)
                             SizedBox(
                               width: double.infinity,
                               child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor:
+                                      Colors.blue.shade800,
+                                  foregroundColor: Colors.white,
+                                ),
                                 onPressed: () async {
                                   if (!await ask(
                                     context,
                                     'Generate Final Bill',
-                                    'Stock will be deducted. '
-                                    'Order editing will be locked.',
+                                    'Automatic bill number will '
+                                    'be assigned. Stock will be '
+                                    'deducted and order editing '
+                                    'will be locked.',
                                   )) return;
 
                                   await perform(
@@ -594,7 +718,7 @@ class OrderManagementScreen extends StatelessWidget {
 
                                       message(
                                         context,
-                                        'Final bill generated',
+                                        'Final bill generated successfully',
                                       );
                                     },
                                   );
@@ -608,7 +732,22 @@ class OrderManagementScreen extends StatelessWidget {
                               ),
                             ),
 
+                          if (!admin &&
+                              status == 'Confirmed' &&
+                              !billed)
+                            const Padding(
+                              padding: EdgeInsets.all(8),
+                              child: Text(
+                                'Waiting for Admin final billing',
+                                style: TextStyle(
+                                  color: Colors.orange,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+
                           if (billed && !cancelled) ...[
+
                             SizedBox(
                               width: double.infinity,
                               child: OutlinedButton.icon(
@@ -636,7 +775,12 @@ class OrderManagementScreen extends StatelessWidget {
                               '${textValue(data['assignedStaffName'], 'Not Assigned')}',
                             ),
 
-                            if (!delivered)
+                            Text(
+                              'Delivery Status: '
+                              '${textValue(data['deliveryStatus'], 'Pending')}',
+                            ),
+
+                            if (!delivered && !pickedUp)
                               SizedBox(
                                 width: double.infinity,
                                 child: OutlinedButton.icon(
@@ -656,6 +800,15 @@ class OrderManagementScreen extends StatelessWidget {
                                   label: const Text(
                                     'Assign / Change Delivery Boy',
                                   ),
+                                ),
+                              ),
+
+                            if (pickedUp && !delivered)
+                              const Text(
+                                'ORDER PICKED UP',
+                                style: TextStyle(
+                                  color: Colors.orange,
+                                  fontWeight: FontWeight.bold,
                                 ),
                               ),
 
@@ -708,7 +861,7 @@ class OrderManagementScreen extends StatelessWidget {
                               },
                               icon: const Icon(Icons.history),
                               label: Text(
-                                role == 'admin'
+                                admin
                                     ? 'Payment History / Approval'
                                     : 'Payment History',
                               ),
@@ -746,7 +899,9 @@ Widget amountRow(String label, dynamic value) {
   );
 }
 
+// ==================================================
 // NEW ORDER SCREEN
+// ==================================================
 
 class NewOrderScreen extends StatefulWidget {
   const NewOrderScreen({super.key});
@@ -830,6 +985,16 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       return;
     }
 
+    final orderTotal = items.fold<double>(
+      0,
+      (sum, item) => sum + toAmount(item['lineTotal']),
+    );
+
+    if (!orderTotal.isFinite || orderTotal <= 0) {
+      message(context, 'Invalid order total');
+      return;
+    }
+
     setState(() => saving = true);
 
     try {
@@ -845,7 +1010,11 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
 
       await db.collection('orders').add({
         'orderNumber': 'UA-$stamp',
-        'invoiceNumber': 'UA-INV-$stamp',
+
+        // Invoice number assigned only on final billing.
+
+        'invoiceNumber': '',
+
         'retailerId': retailerId,
         'retailerName': textValue(
           r['name'] ?? r['retailerName'],
@@ -861,13 +1030,14 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
         ),
         'retailerAddress': textValue(r['address']),
         'items': items,
-        'totalAmount': total,
+        'totalAmount': orderTotal,
         'amountPaid': 0,
-        'balanceDue': total,
+        'balanceDue': orderTotal,
         'paymentStatus': 'Unpaid',
         'status': 'Pending',
         'confirmed': false,
         'finalBillGenerated': false,
+        'stockDeducted': false,
         'createdBy': uid,
         'createdByName': textValue(
           userDoc.data()?['name'],
@@ -946,13 +1116,14 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                             final r = doc.data()
                                 as Map<String, dynamic>;
 
-                            return DropdownMenuItem(
+                            return DropdownMenuItem<String>(
                               value: doc.id,
                               child: Text(
                                 textValue(
                                   r['shopName'] ?? r['name'],
                                   'Retailer',
                                 ),
+                                overflow: TextOverflow.ellipsis,
                               ),
                             );
                           }).toList(),
@@ -961,6 +1132,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                               : (value) {
                                   setState(() {
                                     retailerId = value;
+
                                     retailer = value == null
                                         ? null
                                         : retailers
@@ -973,7 +1145,9 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                                   });
                                 },
                         ),
+
                         const SizedBox(height: 16),
+
                         ...products.entries.map((e) {
                           final qty = quantities[e.key] ?? 0;
 
@@ -1011,7 +1185,9 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                                             }),
                                     icon: const Icon(Icons.remove),
                                   ),
+
                                   Text('$qty'),
+
                                   IconButton(
                                     onPressed: saving
                                         ? null
@@ -1029,6 +1205,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                       ],
                     ),
                   ),
+
                   Padding(
                     padding: const EdgeInsets.all(14),
                     child: Column(
@@ -1056,7 +1233,9 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   }
 }
 
+// ==================================================
 // EDIT ORDER
+// ==================================================
 
 class EditOrderDialog extends StatefulWidget {
   final String orderId;
@@ -1075,6 +1254,7 @@ class EditOrderDialog extends StatefulWidget {
 
 class _EditOrderDialogState extends State<EditOrderDialog> {
   late List<Map<String, dynamic>> items;
+
   bool saving = false;
 
   @override
@@ -1096,6 +1276,11 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
   Future<void> save() async {
     if (saving || items.isEmpty) return;
 
+    if (!total.isFinite || total <= 0) {
+      message(context, 'Invalid order total');
+      return;
+    }
+
     setState(() => saving = true);
 
     try {
@@ -1110,7 +1295,11 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
 
       await db.runTransaction((tx) async {
         final snap = await tx.get(ref);
-        final data = snap.data()!;
+        final data = snap.data();
+
+        if (data == null) {
+          throw Exception('Order not found');
+        }
 
         if (!canEditOrder(data)) {
           throw Exception('Order is locked');
@@ -1126,7 +1315,9 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
         final paid = toAmount(data['amountPaid']);
 
         if (total < paid) {
-          throw Exception('Total cannot be below paid amount');
+          throw Exception(
+            'Total cannot be below paid amount',
+          );
         }
 
         final balance = total - paid;
@@ -1189,7 +1380,9 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
                                 }),
                         icon: const Icon(Icons.remove),
                       ),
+
                       Text('$qty'),
+
                       IconButton(
                         onPressed: saving
                             ? null
@@ -1205,6 +1398,7 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
                 ),
               );
             }),
+
             amountRow('New Total', total),
           ],
         ),
@@ -1227,7 +1421,9 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
   }
 }
 
+// ==================================================
 // ASSIGN DELIVERY BOY
+// ==================================================
 
 class AssignDeliveryBoyDialog extends StatefulWidget {
   final String orderId;
@@ -1267,11 +1463,15 @@ class _AssignDeliveryBoyDialogState
 
       await db.runTransaction((tx) async {
         final snap = await tx.get(ref);
-        final data = snap.data()!;
+        final data = snap.data();
 
         final staff = await tx.get(
-          db.collection('users').doc(selectedId),
+          db.collection('users').doc(selectedId!),
         );
+
+        if (data == null) {
+          throw Exception('Order not found');
+        }
 
         if (staff.data()?['active'] != true ||
             staff.data()?['role'] != 'delivery_boy') {
@@ -1280,20 +1480,27 @@ class _AssignDeliveryBoyDialogState
 
         if (data['status'] != 'Confirmed' ||
             data['finalBillGenerated'] != true ||
-            data['deliveryStatus'] == 'Delivered') {
+            ['Picked Up', 'Delivered']
+                .contains(data['deliveryStatus'])) {
           throw Exception('Cannot assign this order');
         }
 
         tx.update(ref, {
           'assignedStaffId': selectedId,
-          'assignedStaffName': selectedName,
+          'assignedStaffName': textValue(
+            staff.data()?['name'],
+            selectedName,
+          ),
           'assignedAt': FieldValue.serverTimestamp(),
           'deliveryStatus': 'Assigned',
           'updatedAt': FieldValue.serverTimestamp(),
         });
       });
 
-      if (mounted) Navigator.pop(context);
+      if (mounted) {
+        message(context, 'Order assigned successfully');
+        Navigator.pop(context);
+      }
     } catch (e) {
       message(context, 'Assignment failed: $e');
     } finally {
@@ -1333,7 +1540,7 @@ class _AssignDeliveryBoyDialogState
               final data =
                   doc.data() as Map<String, dynamic>;
 
-              return DropdownMenuItem(
+              return DropdownMenuItem<String>(
                 value: doc.id,
                 child: Text(
                   textValue(data['name'], 'Delivery Boy'),
@@ -1364,6 +1571,7 @@ class _AssignDeliveryBoyDialogState
               : () => Navigator.pop(context),
           child: const Text('Back'),
         ),
+
         ElevatedButton(
           onPressed: saving || selectedId == null
               ? null
@@ -1375,7 +1583,9 @@ class _AssignDeliveryBoyDialogState
   }
 }
 
+// ==================================================
 // RECEIVE PENDING PAYMENT
+// ==================================================
 
 class PaymentDialog extends StatefulWidget {
   final String orderId;
@@ -1428,11 +1638,16 @@ class _PaymentDialogState extends State<PaymentDialog> {
       final orderRef =
           db.collection('orders').doc(widget.orderId);
 
-      final paymentRef = db.collection('payments').doc();
+      final paymentRef =
+          db.collection('payments').doc();
 
       await db.runTransaction((tx) async {
         final snap = await tx.get(orderRef);
-        final data = snap.data()!;
+        final data = snap.data();
+
+        if (data == null) {
+          throw Exception('Order not found');
+        }
 
         if (data['finalBillGenerated'] != true ||
             data['status'] == 'Cancelled') {
@@ -1489,7 +1704,9 @@ class _PaymentDialogState extends State<PaymentDialog> {
               'Balance Due',
               widget.orderData['balanceDue'],
             ),
+
             const SizedBox(height: 10),
+
             TextField(
               controller: controller,
               enabled: !saving,
@@ -1503,7 +1720,9 @@ class _PaymentDialogState extends State<PaymentDialog> {
                 border: OutlineInputBorder(),
               ),
             ),
+
             const SizedBox(height: 12),
+
             DropdownButtonFormField<String>(
               value: mode,
               decoration: const InputDecoration(
@@ -1516,7 +1735,7 @@ class _PaymentDialogState extends State<PaymentDialog> {
                 'Bank Transfer',
                 'Cheque',
               ].map((m) {
-                return DropdownMenuItem(
+                return DropdownMenuItem<String>(
                   value: m,
                   child: Text(m),
                 );
@@ -1529,7 +1748,9 @@ class _PaymentDialogState extends State<PaymentDialog> {
                       }
                     },
             ),
+
             const SizedBox(height: 12),
+
             const Text(
               'Payment will remain Pending until Admin approval.',
               style: TextStyle(color: Colors.orange),
@@ -1544,6 +1765,7 @@ class _PaymentDialogState extends State<PaymentDialog> {
               : () => Navigator.pop(context),
           child: const Text('Back'),
         ),
+
         ElevatedButton(
           onPressed: saving ? null : receivePayment,
           child: Text(
@@ -1555,7 +1777,9 @@ class _PaymentDialogState extends State<PaymentDialog> {
   }
 }
 
+// ==================================================
 // PAYMENT HISTORY AND ADMIN APPROVAL
+// ==================================================
 
 class PaymentHistoryDialog extends StatelessWidget {
   final String orderId;
@@ -1578,8 +1802,11 @@ class PaymentHistoryDialog extends StatelessWidget {
 
     await db.runTransaction((tx) async {
       final paymentSnap = await tx.get(paymentRef);
+      final payment = paymentSnap.data();
 
-      final payment = paymentSnap.data()!;
+      if (payment == null) {
+        throw Exception('Payment not found');
+      }
 
       if (payment['status'] != 'Pending') {
         throw Exception('Payment already processed');
@@ -1600,19 +1827,29 @@ class PaymentHistoryDialog extends StatelessWidget {
           .doc(textValue(payment['orderId']));
 
       final orderSnap = await tx.get(orderRef);
-      final order = orderSnap.data()!;
+      final order = orderSnap.data();
+
+      if (order == null) {
+        throw Exception('Order not found');
+      }
 
       if (order['status'] == 'Cancelled' ||
           order['finalBillGenerated'] != true) {
         throw Exception('Invalid billed order');
       }
 
-      final amount = toAmount(payment['amountReceived']);
+      final amount =
+          toAmount(payment['amountReceived']);
+
       final paid = toAmount(order['amountPaid']);
       final total = toAmount(order['totalAmount']);
 
-      if (amount <= 0 || paid + amount > total) {
-        throw Exception('Payment exceeds remaining balance');
+      if (!amount.isFinite ||
+          amount <= 0 ||
+          paid + amount > total) {
+        throw Exception(
+          'Payment exceeds remaining balance',
+        );
       }
 
       final newPaid = paid + amount;
@@ -1658,7 +1895,8 @@ class PaymentHistoryDialog extends StatelessWidget {
 
             final admin = roleSnapshot.data == 'admin';
 
-            return StreamBuilder<QuerySnapshot>(
+            return StreamBuilder<
+                QuerySnapshot<Map<String, dynamic>>>(
               stream: db
                   .collection('payments')
                   .where('orderId', isEqualTo: orderId)
@@ -1674,7 +1912,17 @@ class PaymentHistoryDialog extends StatelessWidget {
                   );
                 }
 
-                final docs = snapshot.data!.docs;
+                final docs = snapshot.data!.docs.toList();
+
+                // Latest payment first.
+
+                docs.sort(
+                  (a, b) =>
+                      timeValue(b.data()['createdAt'])
+                          .compareTo(
+                    timeValue(a.data()['createdAt']),
+                  ),
+                );
 
                 if (docs.isEmpty) {
                   return const Center(
@@ -1684,8 +1932,7 @@ class PaymentHistoryDialog extends StatelessWidget {
 
                 return ListView(
                   children: docs.map((doc) {
-                    final p =
-                        doc.data() as Map<String, dynamic>;
+                    final p = doc.data();
 
                     final status = textValue(
                       p['status'],
@@ -1700,19 +1947,38 @@ class PaymentHistoryDialog extends StatelessWidget {
                               CrossAxisAlignment.start,
                           children: [
                             Text(
+                              'Collected By: '
+                              '${textValue(p['collectorName'])}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                              ),
+                            ),
+
+                            Text(
+                              textValue(p['collectorRole'])
+                                  .replaceAll('_', ' ')
+                                  .toUpperCase(),
+                            ),
+
+                            const Divider(),
+
+                            Text(
                               money(p['amountReceived']),
                               style: const TextStyle(
-                                fontSize: 18,
+                                fontSize: 22,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
+
                             Text(
-                              'Received By: '
-                              '${textValue(p['collectorName'])}',
+                              'Date: ${dateText(p['createdAt'])}',
                             ),
+
                             Text(
                               'Mode: ${textValue(p['paymentMode'])}',
                             ),
+
                             Text(
                               'Status: $status',
                               style: TextStyle(
@@ -1724,6 +1990,7 @@ class PaymentHistoryDialog extends StatelessWidget {
                                         : Colors.green,
                               ),
                             ),
+
                             if (admin && status == 'Pending')
                               Wrap(
                                 spacing: 8,
@@ -1760,6 +2027,7 @@ class PaymentHistoryDialog extends StatelessWidget {
                                     },
                                     child: const Text('Approve'),
                                   ),
+
                                   OutlinedButton(
                                     onPressed: () async {
                                       if (!await ask(
