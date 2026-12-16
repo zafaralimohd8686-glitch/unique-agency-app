@@ -1,5 +1,4 @@
 
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -14,6 +13,7 @@ import 'order_management_screen.dart';
 import 'staff_management_screen.dart';
 import 'payment_management_screen.dart';
 import 'advertisement_management_screen.dart';
+import 'staff_gps_tracking_screen.dart';
 
 const Color adminNavy = Color(0xFF08275D);
 const Color adminGold = Color(0xFFFFD66B);
@@ -362,6 +362,16 @@ class AdminDashboard extends StatelessWidget {
                         Icons.location_on_rounded,
                         const Color(0xFF4279B9),
                         const existing.AttendanceManagementScreen(),
+                      ),
+
+                      // STAFF GPS TRACKING
+
+                      action(
+                        context,
+                        'Staff GPS Tracking',
+                        Icons.gps_fixed_rounded,
+                        const Color(0xFF168B55),
+                        const StaffGpsTrackingScreen(),
                       ),
 
                     ],
