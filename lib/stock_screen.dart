@@ -358,422 +358,351 @@ class _StockScreenState extends State<StockScreen> {
   // PRODUCT STOCK CARD
   // ==============================================
 
-  Widget productCard(
-    QueryDocumentSnapshot<Map<String, dynamic>>
-        product,
-    String brandName,
-  ) {
+
+  String selectedBrand = '';
+
+  Widget productCard(QueryDocumentSnapshot<Map<String, dynamic>> product, String brandName) {
     final data = product.data();
-
-    final name = stockValue(data['name']);
-
-    return StreamBuilder<
-        DocumentSnapshot<Map<String, dynamic>>>(
-      stream: db
-          .collection('stock')
-          .doc(product.id)
-          .snapshots(),
+    final name = stockProductName(data);
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: db.collection('stock').doc(product.id).snapshots(includeMetadataChanges: true),
       builder: (context, snapshot) {
-        final rawQuantity =
-            snapshot.data?.data()?['quantity'];
-
-        final quantity = rawQuantity is num
-            ? rawQuantity.toInt()
-            : 0;
-
-        final lowStock = quantity <= 5;
-
-        final ready = snapshot.hasData &&
-            !snapshot.hasError &&
-            !snapshot.data!.metadata.isFromCache &&
-            !snapshot.data!.metadata.hasPendingWrites;
-
+        final quantity = stockQuantity(snapshot.data);
+        final ready = stockVerified(snapshot);
         return Card(
-          elevation: 3,
-          margin:
-              const EdgeInsets.only(bottom: 12),
-          shape: RoundedRectangleBorder(
-            borderRadius:
-                BorderRadius.circular(15),
-          ),
+          elevation: 5,
+          color: Colors.white,
+          shadowColor: const Color(0x3008275D),
+          margin: const EdgeInsets.only(bottom: 13),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFFDCE5F2))),
+          clipBehavior: Clip.antiAlias,
           child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment:
-                  CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    CircleAvatar(
-                      backgroundColor:
-                          stockNavy.withOpacity(0.10),
-                      child: const Icon(
-                        Icons.inventory_2_rounded,
-                        color: stockNavy,
-                      ),
+            padding: const EdgeInsets.all(10),
+            child: Row(children: [
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => Navigator.push<void>(context, MaterialPageRoute(
+                    builder: (_) => StockProductDetailsScreen(
+                      productId: product.id, brandName: brandName,
+                      onStockMovement: openStockDialog,
                     ),
-
-                    const SizedBox(width: 12),
-
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment:
-                            CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            name,
-                            style: const TextStyle(
-                              color: stockNavy,
-                              fontSize: 17,
-                              fontWeight:
-                                  FontWeight.bold,
-                            ),
-                          ),
-
-                          if (brandName.isNotEmpty)
-                            Text(
-                              brandName,
-                              style: const TextStyle(
-                                color: Colors.blueGrey,
-                              ),
-                            ),
-
-                          if (stockValue(
-                            data['productCode'] ??
-                                data['sku'],
-                          ).isNotEmpty)
-                            Text(
-                              'Code: ${stockValue(
-                                data['productCode'] ??
-                                    data['sku'],
-                              )}',
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-
-                const Divider(),
-
-                if (snapshot.hasError)
-                  const Text(
-                    'Unable to load stock',
-                    style: TextStyle(
-                      color: Colors.red,
-                    ),
-                  )
-                else if (!ready)
-                  const Text(
-                    'Waiting for verified stock...',
-                  )
-                else
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Available Stock',
-                        ),
-                      ),
-
-                      Text(
-                        '$quantity',
-                        style: TextStyle(
-                          color: lowStock
-                              ? Colors.red
-                              : Colors.green,
-                          fontSize: 25,
-                          fontWeight:
-                              FontWeight.w900,
-                        ),
-                      ),
-
-                      const SizedBox(width: 8),
-
-                      Chip(
-                        label: Text(
-                          quantity == 0
-                              ? 'Out of Stock'
-                              : lowStock
-                                  ? 'Low Stock'
-                                  : 'Available',
-                          style: const TextStyle(
-                            fontSize: 11,
-                          ),
-                        ),
-                        backgroundColor: lowStock
-                            ? Colors.red.shade100
-                            : Colors.green.shade100,
-                      ),
-                    ],
-                  ),
-
-                const SizedBox(height: 8),
-
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: ready
-                            ? () => openStockDialog(
-                                  context,
-                                  product.id,
-                                  name,
-                                  'IN',
-                                )
-                            : null,
-                        icon: const Icon(
-                          Icons.add,
-                        ),
-                        label:
-                            const Text('Stock In'),
-                        style:
-                            ElevatedButton.styleFrom(
-                          backgroundColor:
-                              Colors.green.shade700,
-                          foregroundColor:
-                              Colors.white,
-                        ),
-                      ),
-                    ),
-
+                  )),
+                  child: Row(children: [
+                    StockProductPhoto(url: stockValue(data['imageUrl']), size: 76),
                     const SizedBox(width: 10),
-
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed:
-                            !ready || quantity <= 0
-                                ? null
-                                : () =>
-                                    openStockDialog(
-                                      context,
-                                      product.id,
-                                      name,
-                                      'OUT',
-                                    ),
-                        icon: const Icon(
-                          Icons.remove,
-                        ),
-                        label:
-                            const Text('Stock Out'),
-                      ),
-                    ),
-                  ],
+                    Expanded(child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(name, style: const TextStyle(color: stockNavy, fontSize: 17,
+                          fontWeight: FontWeight.w900)),
+                        if (brandName.isNotEmpty) Text(brandName,
+                          style: const TextStyle(color: Colors.blueGrey)),
+                        const SizedBox(height: 4),
+                        Text('MRP: ' + stockMoney(data['mrp'])),
+                        const SizedBox(height: 5),
+                        const Text('Available Stock', style: TextStyle(fontSize: 12)),
+                        Text(ready ? '$quantity' : '鈥�', style: TextStyle(
+                          fontSize: 23, fontWeight: FontWeight.w900,
+                          color: ready && quantity > 5 ? Colors.green.shade800 : Colors.red.shade700)),
+                        if (!ready) Text(snapshot.hasError ? 'Stock unavailable' : 'Waiting for verified stock',
+                          style: const TextStyle(fontSize: 10)),
+                      ],
+                    )),
+                  ]),
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 5),
+              StockMovementButton(isAdd: false, onPressed: ready && quantity > 0
+                ? () => openStockDialog(context, product.id, name, 'OUT') : null),
+              const SizedBox(width: 5),
+              StockMovementButton(isAdd: true, onPressed: ready
+                ? () => openStockDialog(context, product.id, name, 'IN') : null),
+            ]),
           ),
         );
       },
     );
   }
 
-  // ==============================================
-  // BUILD STOCK LIST
-  // ==============================================
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor:
-          const Color(0xFFEDF2FA),
-
+      backgroundColor: const Color(0xFFEDF2FA),
       appBar: AppBar(
         title: const Text('Stock Management'),
         backgroundColor: stockNavy,
         foregroundColor: Colors.white,
         actions: [
-          IconButton(
-            tooltip: 'Stock History',
-            icon: const Icon(Icons.history),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) =>
-                      const StockHistoryScreen(),
-                ),
-              );
-            },
-          ),
+          IconButton(tooltip: 'Stock History', icon: const Icon(Icons.history),
+            onPressed: () => Navigator.push<void>(context, MaterialPageRoute(
+              builder: (_) => const StockHistoryScreen(),
+            ))),
         ],
       ),
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: brandStream,
+        builder: (context, brandSnapshot) {
+          final brands = <String, String>{
+            for (final doc in brandSnapshot.data?.docs ?? [])
+              doc.id: stockValue(doc.data()['name'] ?? doc.data()['brandName']),
+          };
+          return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: productStream,
+            builder: (context, productSnapshot) {
+              if (productSnapshot.hasError) {
+                return const Center(child: Text('Unable to load products'));
+              }
+              if (!productSnapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final allProducts = productSnapshot.data!.docs;
+              String productBrand(Map<String, dynamic> data) {
+                final id = stockValue(data['brandId'] ?? data['brandID'] ?? data['brand']);
+                final registered = brands[id] ?? '';
+                final direct = stockValue(data['brandName']);
+                if (registered.isNotEmpty) return registered;
+                if (direct.isNotEmpty) return direct;
+                return stockValue(data['brand']);
+              }
+              String brandKey(Map<String, dynamic> data) => productBrand(data).trim().toLowerCase();
+              final options = <String, String>{};
+              for (final name in brands.values) {
+                if (name.trim().isNotEmpty) options[name.trim().toLowerCase()] = name;
+              }
+              for (final doc in allProducts) {
+                final name = productBrand(doc.data());
+                if (name.isNotEmpty) options.putIfAbsent(brandKey(doc.data()), () => name);
+              }
+              final sorted = options.entries.toList()
+                ..sort((a, b) => a.value.toLowerCase().compareTo(b.value.toLowerCase()));
+              final activeBrand = options.containsKey(selectedBrand) ? selectedBrand : '';
+              final products = allProducts.where((doc) {
+                final data = doc.data();
+                return (activeBrand.isEmpty || brandKey(data) == activeBrand) &&
+                    stockMatches(search, [
+                      data['name'], data['productName'], productBrand(data),
+                      data['brandId'], data['productCode'], data['sku'], data['barcode'], doc.id,
+                    ]);
+              }).toList();
 
-      body: Column(
-        children: [
-          StockSearchBar(
-            controller: searchController,
-            hint: 'Search product, brand or code',
-            onChanged: (value) {
-              setState(() {
-                search = value.trim();
-              });
-            },
-          ),
-
-          Expanded(
-            child: StreamBuilder<
-                QuerySnapshot<
-                    Map<String, dynamic>>>(
-              stream: brandStream,
-              builder: (context, brandSnapshot) {
-
-                final brands = <String, String>{
-                  for (final doc
-                      in brandSnapshot.data?.docs ?? [])
-                    doc.id: stockValue(
-                      doc.data()['name'] ??
-                          doc.data()['brandName'],
+              return Column(children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                  child: DropdownButtonFormField<String>(
+                    value: activeBrand,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Select Brand', prefixIcon: const Icon(Icons.business, color: stockNavy),
+                      filled: true, fillColor: Colors.white,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
                     ),
-                };
+                    items: [
+                      const DropdownMenuItem(value: '', child: Text('All Brands')),
+                      ...sorted.map((item) => DropdownMenuItem(value: item.key,
+                        child: Text(item.value, overflow: TextOverflow.ellipsis))),
+                    ],
+                    onChanged: (v) => setState(() => selectedBrand = v ?? ''),
+                  ),
+                ),
+                StockSearchBar(controller: searchController, hint: 'Search product, brand or code',
+                  onChanged: (v) => setState(() => search = v.trim())),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(15, 0, 15, 8),
+                  child: Row(children: [
+                    Expanded(child: Text(products.length.toString() + ' of ' + allProducts.length.toString() + ' Products',
+                      style: const TextStyle(color: stockNavy, fontWeight: FontWeight.bold))),
+                    if (brandSnapshot.hasError) const Text('Brand data unavailable',
+                      style: TextStyle(color: Colors.orange, fontSize: 10)),
+                  ]),
+                ),
+                Expanded(child: products.isEmpty
+                  ? Center(child: Text(allProducts.isEmpty ? 'Please add products first' : 'No matching products found'))
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                      itemCount: products.length,
+                      itemBuilder: (context, i) => productCard(products[i], productBrand(products[i].data())),
+                    )),
+              ]);
+            },
+          );
+        },
+      ),
+    );
+  }
+}
 
-                return StreamBuilder<
-                    QuerySnapshot<
-                        Map<String, dynamic>>>(
-                  stream: productStream,
-                  builder: (
-                    context,
-                    productSnapshot,
-                  ) {
+String stockProductName(Map<String, dynamic> data) {
+  final name = stockValue(data['name']);
+  final alternate = stockValue(data['productName']);
+  return name.isNotEmpty ? name : alternate.isNotEmpty ? alternate : 'Product';
+}
 
-                    if (productSnapshot.hasError) {
-                      return Center(
-                        child: Text(
-                          'Error: '
-                          '${productSnapshot.error}',
-                        ),
-                      );
-                    }
+String stockMoney(dynamic v) {
+  final amount = v is num ? v.toDouble() : double.tryParse(stockValue(v));
+  return amount != null && amount.isFinite ? '鈧�' + amount.toStringAsFixed(2) : 'Not available';
+}
 
-                    if (!productSnapshot.hasData) {
-                      return const Center(
-                        child:
-                            CircularProgressIndicator(),
-                      );
-                    }
+String stockPercent(dynamic v) {
+  final rate = v is num ? v.toDouble() : double.tryParse(stockValue(v));
+  return rate != null && rate.isFinite ? rate.toStringAsFixed(2) + '%' : 'Not available';
+}
 
-                    final allProducts =
-                        productSnapshot
-                            .data!.docs;
+int stockQuantity(DocumentSnapshot<Map<String, dynamic>>? snapshot) {
+  final raw = snapshot?.data()?['quantity'];
+  return raw is num ? raw.toInt() : 0;
+}
 
-                    String productBrand(
-                      Map<String, dynamic> data,
-                    ) {
-                      final direct = stockValue(
-                        data['brandName'],
-                      );
+bool stockVerified(AsyncSnapshot<DocumentSnapshot<Map<String, dynamic>>> snapshot) {
+  return snapshot.hasData && !snapshot.hasError &&
+      !snapshot.data!.metadata.isFromCache && !snapshot.data!.metadata.hasPendingWrites;
+}
 
-                      if (direct.isNotEmpty) {
-                        return direct;
-                      }
+class StockProductPhoto extends StatelessWidget {
+  final String url;
+  final double size;
+  const StockProductPhoto({super.key, required this.url, required this.size});
 
-                      final brandId = stockValue(
-                        data['brandId'] ??
-                            data['brandID'] ??
-                            data['brand'],
-                      );
+  Widget placeholder() => const Center(child: Icon(Icons.image_not_supported_outlined,
+    color: Colors.blueGrey, size: 30));
 
-                      return brands[brandId] ??
-                          stockValue(data['brand']);
-                    }
+  @override
+  Widget build(BuildContext context) {
+    final uri = Uri.tryParse(url);
+    final valid = uri != null && uri.scheme == 'https' && uri.host.isNotEmpty;
+    return Container(
+      width: size, height: size,
+      decoration: BoxDecoration(color: const Color(0xFFF1F5FA),
+        borderRadius: BorderRadius.circular(12)),
+      clipBehavior: Clip.antiAlias,
+      child: valid ? Image.network(url, fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => placeholder()) : placeholder(),
+    );
+  }
+}
 
-                    final products =
-                        allProducts.where((doc) {
-                      final data = doc.data();
+class StockMovementButton extends StatelessWidget {
+  final bool isAdd;
+  final VoidCallback? onPressed;
+  const StockMovementButton({super.key, required this.isAdd, this.onPressed});
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: onPressed == null ? Colors.grey.shade300
+          : isAdd ? Colors.green.shade700 : Colors.red.shade700,
+      elevation: onPressed == null ? 0 : 3, shape: const CircleBorder(),
+      child: IconButton(
+        tooltip: isAdd ? 'Stock In' : 'Stock Out',
+        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+        padding: EdgeInsets.zero,
+        icon: Icon(isAdd ? Icons.add : Icons.remove, color: Colors.white),
+        onPressed: onPressed,
+      ),
+    );
+  }
+}
 
-                      return stockMatches(
-                        search,
-                        [
-                          data['name'],
-                          data['productName'],
-                          productBrand(data),
-                          data['brandId'],
-                          data['productCode'],
-                          data['sku'],
-                          data['barcode'],
-                          doc.id,
-                        ],
-                      );
-                    }).toList();
+class StockProductDetailsScreen extends StatelessWidget {
+  final String productId;
+  final String brandName;
+  final Future<void> Function(BuildContext, String, String, String) onStockMovement;
+  const StockProductDetailsScreen({super.key, required this.productId,
+    required this.brandName, required this.onStockMovement});
 
-                    if (allProducts.isEmpty) {
-                      return const Center(
-                        child: Text(
-                          'Please add products first',
-                        ),
-                      );
-                    }
+  Widget detail(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 9),
+    child: Row(children: [
+      Expanded(child: Text(label)),
+      Expanded(child: Text(value, textAlign: TextAlign.end,
+        style: const TextStyle(color: stockNavy, fontWeight: FontWeight.w700))),
+    ]),
+  );
 
-                    return Column(
-                      children: [
-                        Padding(
-                          padding:
-                              const EdgeInsets.fromLTRB(
-                            15, 0, 15, 8,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '${products.length} of '
-                                  '${allProducts.length} Products',
-                                  style:
-                                      const TextStyle(
-                                    color: stockNavy,
-                                    fontWeight:
-                                        FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-
-                              if (brandSnapshot.hasError)
-                                const Text(
-                                  'Brand data unavailable',
-                                  style: TextStyle(
-                                    color: Colors.orange,
-                                    fontSize: 10,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-
-                        Expanded(
-                          child: products.isEmpty
-                              ? const Center(
-                                  child: Text(
-                                    'No matching products found',
-                                  ),
-                                )
-                              : ListView.builder(
-                                  padding:
-                                      const EdgeInsets.all(
-                                    12,
-                                  ),
-                                  itemCount:
-                                      products.length,
-                                  itemBuilder:
-                                      (context, index) {
-                                    final product =
-                                        products[index];
-
-                                    return productCard(
-                                      product,
-                                      productBrand(
-                                        product.data(),
-                                      ),
-                                    );
-                                  },
-                                ),
-                        ),
-                      ],
-                    );
+  @override
+  Widget build(BuildContext context) {
+    final db = FirebaseFirestore.instance;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Product Details'), backgroundColor: stockNavy,
+        foregroundColor: Colors.white),
+      backgroundColor: const Color(0xFFEDF2FA),
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: db.collection('products').doc(productId).snapshots(),
+        builder: (context, productSnapshot) {
+          if (productSnapshot.hasError) return const Center(child: Text('Unable to load product'));
+          if (!productSnapshot.hasData) return const Center(child: CircularProgressIndicator());
+          final data = productSnapshot.data!.data();
+          if (data == null) return const Center(child: Text('Product not found'));
+          final name = stockProductName(data);
+          final currentBrand = stockValue(data['brandName']);
+          final description = stockValue(data['description']);
+          final code = stockValue(data['productCode'] ?? data['sku'] ?? data['barcode']);
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Card(elevation: 4, child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(children: [
+                  StockProductPhoto(url: stockValue(data['imageUrl']), size: 210),
+                  const SizedBox(height: 14),
+                  Text(name, textAlign: TextAlign.center, style: const TextStyle(
+                    color: stockNavy, fontSize: 23, fontWeight: FontWeight.w900)),
+                  Text(currentBrand.isNotEmpty ? currentBrand : brandName),
+                  if (code.isNotEmpty) Text('Code: $code'),
+                ]),
+              )),
+              Card(elevation: 3, child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(children: [
+                  detail('MRP', stockMoney(data['mrp'])),
+                  const Divider(),
+                  detail('Dealer Price (DP)', stockMoney(data['distributorPrice'] ?? data['wholesalePrice'])),
+                  const Divider(),
+                  detail('Margin Rate', stockPercent(data['marginRate'] ?? data['marginPercent'])),
+                  const Divider(),
+                  detail('Margin Amount', stockMoney(data['margin'])),
+                ]),
+              )),
+              Card(elevation: 3, child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                  stream: db.collection('stock').doc(productId).snapshots(includeMetadataChanges: true),
+                  builder: (context, snapshot) {
+                    final qty = stockQuantity(snapshot.data);
+                    final ready = stockVerified(snapshot);
+                    return Row(children: [
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Text('Available Stock'),
+                        Text(ready ? '$qty' : '鈥�', style: TextStyle(fontSize: 30,
+                          fontWeight: FontWeight.w900, color: ready && qty > 5 ? Colors.green : Colors.red)),
+                        if (!ready) const Text('Verified stock unavailable'),
+                      ])),
+                      StockMovementButton(isAdd: false, onPressed: ready && qty > 0
+                        ? () => onStockMovement(context, productId, name, 'OUT') : null),
+                      const SizedBox(width: 8),
+                      StockMovementButton(isAdd: true, onPressed: ready
+                        ? () => onStockMovement(context, productId, name, 'IN') : null),
+                    ]);
                   },
-                );
-              },
-            ),
-          ),
-        ],
+                ),
+              )),
+              if (description.isNotEmpty) Card(child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Product Description', style: TextStyle(fontWeight: FontWeight.bold, color: stockNavy)),
+                  const SizedBox(height: 8), Text(description),
+                ]),
+              )),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.push<void>(context, MaterialPageRoute(
+                  builder: (_) => StockHistoryScreen(productId: productId),
+                )),
+                icon: const Icon(Icons.history), label: const Text('VIEW PRODUCT STOCK HISTORY'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -784,7 +713,8 @@ class _StockScreenState extends State<StockScreen> {
 // ================================================
 
 class StockHistoryScreen extends StatefulWidget {
-  const StockHistoryScreen({super.key});
+  final String? productId;
+  const StockHistoryScreen({super.key, this.productId});
 
   @override
   State<StockHistoryScreen> createState() =>
@@ -926,7 +856,8 @@ class _StockHistoryScreenState
                           data['type'] ==
                               typeFilter;
 
-                  return matchesType &&
+                  return (widget.productId == null || data['productId'] == widget.productId) &&
+                      matchesType &&
                       stockMatches(
                         search,
                         [
