@@ -8,6 +8,8 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'staff_route_history_screen.dart';
+
 class StaffGpsTrackingScreen extends StatefulWidget {
   const StaffGpsTrackingScreen({super.key});
 
@@ -18,12 +20,13 @@ class StaffGpsTrackingScreen extends StatefulWidget {
 
 class _StaffGpsTrackingScreenState
     extends State<StaffGpsTrackingScreen> {
-
   final db = FirebaseFirestore.instance;
 
   static const navy = Color(0xFF08275D);
+  static const gold = Color(0xFFFFD66B);
 
   final MapController mapController = MapController();
+  final ScrollController scrollController = ScrollController();
 
   Timer? timer;
 
@@ -32,6 +35,8 @@ class _StaffGpsTrackingScreenState
   bool refreshing = false;
   bool showMap = true;
   bool mapReady = false;
+
+  String? adminUid;
 
   late Stream<QuerySnapshot<Map<String, dynamic>>>
       locationStream;
@@ -51,13 +56,13 @@ class _StaffGpsTrackingScreenState
 
     final user = FirebaseAuth.instance.currentUser;
 
+    adminUid = user?.uid;
+
     if (user != null) {
       adminStream = db
           .collection('users')
           .doc(user.uid)
-          .snapshots(
-            includeMetadataChanges: true,
-          );
+          .snapshots(includeMetadataChanges: true);
     }
 
     initializeStreams();
@@ -73,9 +78,7 @@ class _StaffGpsTrackingScreenState
   void initializeStreams() {
     locationStream = db
         .collection('staff_live_locations')
-        .snapshots(
-          includeMetadataChanges: true,
-        );
+        .snapshots(includeMetadataChanges: true);
 
     attendanceStream = db
         .collection('attendance')
@@ -87,44 +90,59 @@ class _StaffGpsTrackingScreenState
             ),
           ),
         )
-        .snapshots(
-          includeMetadataChanges: true,
-        );
+        .snapshots(includeMetadataChanges: true);
 
     usersStream = db
         .collection('users')
         .where('active', isEqualTo: true)
-        .snapshots(
-          includeMetadataChanges: true,
-        );
+        .snapshots(includeMetadataChanges: true);
   }
 
   @override
   void dispose() {
     timer?.cancel();
     mapController.dispose();
+    scrollController.dispose();
     super.dispose();
   }
 
   double number(dynamic v) {
-    if (v is num) return v.toDouble();
+    final result = v is num
+        ? v.toDouble()
+        : double.tryParse(v?.toString() ?? '') ?? 0.0;
 
-    return double.tryParse(
-          v?.toString() ?? '',
-        ) ??
-        0;
+    return result.isFinite ? result : 0.0;
   }
 
   String dateText(dynamic v) {
-    if (v is! Timestamp) {
-      return 'Not available';
-    }
+    if (v is! Timestamp) return 'Not available';
 
     final d = v.toDate().toLocal();
 
     return '${d.day}/${d.month}/${d.year} '
         '${d.hour.toString().padLeft(2, '0')}:'
         '${d.minute.toString().padLeft(2, '0')}';
+  }
+
+  void notify(String message, {bool error = false}) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor:
+            error ? Colors.red : Colors.green,
+      ),
+    );
+  }
+
+  // ==========================================
+  // FIREBASE SERVER VERIFICATION
+  // ==========================================
+
+  bool verified(SnapshotMetadata metadata) {
+    return !metadata.isFromCache &&
+        !metadata.hasPendingWrites;
   }
 
   Future<void> refreshGps() async {
@@ -136,13 +154,9 @@ class _StaffGpsTrackingScreenState
       await db
           .collection('staff_live_locations')
           .get(
-            const GetOptions(
-              source: Source.server,
-            ),
+            const GetOptions(source: Source.server),
           )
-          .timeout(
-            const Duration(seconds: 15),
-          );
+          .timeout(const Duration(seconds: 15));
 
       if (!mounted) return;
 
@@ -151,24 +165,11 @@ class _StaffGpsTrackingScreenState
         initializeStreams();
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Firebase server connection successful',
-          ),
-          backgroundColor: Colors.green,
-        ),
-      );
+      notify('Firebase server connection successful');
     } catch (e) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Server connection failed: $e',
-          ),
-          backgroundColor: Colors.red,
-        ),
+      notify(
+        'Server connection failed: $e',
+        error: true,
       );
     } finally {
       if (mounted) {
@@ -176,6 +177,95 @@ class _StaffGpsTrackingScreenState
       }
     }
   }
+
+  // ==========================================
+  // ROUTE HISTORY AND DISTANCE REPORT
+  // ==========================================
+
+  Future<void> openRouteHistory() async {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null || user.uid != adminUid) {
+      notify('Please login again', error: true);
+      return;
+    }
+
+    try {
+      final admin = await db
+          .collection('users')
+          .doc(user.uid)
+          .get(
+            const GetOptions(source: Source.server),
+          )
+          .timeout(const Duration(seconds: 15));
+
+      final data = admin.data();
+
+      if (!verified(admin.metadata) ||
+          data == null ||
+          data['active'] != true ||
+          data['role'] != 'admin' ||
+          FirebaseAuth.instance.currentUser?.uid !=
+              user.uid) {
+        notify('Admin access required', error: true);
+        return;
+      }
+
+      if (!mounted) return;
+
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              const StaffRouteHistoryScreen(),
+        ),
+      );
+    } catch (e) {
+      notify(
+        'Unable to verify Admin access: $e',
+        error: true,
+      );
+    }
+  }
+
+  Widget routeHistoryButton() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      child: SizedBox(
+        width: double.infinity,
+        child: ElevatedButton.icon(
+          onPressed: openRouteHistory,
+          icon: const Icon(
+            Icons.route_rounded,
+            size: 28,
+          ),
+          label: const Padding(
+            padding: EdgeInsets.symmetric(vertical: 15),
+            child: Text(
+              'Route History & Distance Report',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: navy,
+            foregroundColor: gold,
+            elevation: 4,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ==========================================
+  // ATTENDANCE AND GPS VALIDATION
+  // ==========================================
 
   bool validDuty(
     Map<String, dynamic>? attendance,
@@ -193,9 +283,7 @@ class _StaffGpsTrackingScreenState
 
     final checkIn = attendance['checkInAt'];
 
-    if (checkIn is! Timestamp) {
-      return false;
-    }
+    if (checkIn is! Timestamp) return false;
 
     final age = DateTime.now().difference(
       checkIn.toDate(),
@@ -205,9 +293,7 @@ class _StaffGpsTrackingScreenState
         age < const Duration(hours: 24);
   }
 
-  bool validCoordinates(
-    Map<String, dynamic> data,
-  ) {
+  bool validCoordinates(Map<String, dynamic> data) {
     final lat = data['latitude'];
     final lng = data['longitude'];
 
@@ -221,9 +307,7 @@ class _StaffGpsTrackingScreenState
         lng <= 180;
   }
 
-  LatLng locationPoint(
-    Map<String, dynamic> data,
-  ) {
+  LatLng locationPoint(Map<String, dynamic> data) {
     return LatLng(
       number(data['latitude']),
       number(data['longitude']),
@@ -239,8 +323,7 @@ class _StaffGpsTrackingScreenState
       return 'Offline / Unverified';
     }
 
-    final uid =
-        data['staffId']?.toString() ?? '';
+    final uid = data['staffId']?.toString() ?? '';
 
     if (!validDuty(attendance, uid)) {
       return 'Inactive';
@@ -292,13 +375,10 @@ class _StaffGpsTrackingScreenState
     switch (role) {
       case 'delivery_boy':
         return Colors.blue.shade700;
-
       case 'salesman':
         return Colors.orange.shade800;
-
       case 'receptionist':
         return Colors.purple.shade700;
-
       default:
         return Colors.green.shade700;
     }
@@ -308,17 +388,18 @@ class _StaffGpsTrackingScreenState
     switch (role) {
       case 'delivery_boy':
         return Icons.delivery_dining;
-
       case 'salesman':
         return Icons.directions_bike;
-
       case 'receptionist':
         return Icons.person_pin_circle;
-
       default:
         return Icons.location_on;
     }
   }
+
+  // ==========================================
+  // LIVE COUNTERS
+  // ==========================================
 
   Widget counter(
     String title,
@@ -330,14 +411,10 @@ class _StaffGpsTrackingScreenState
       child: Card(
         elevation: 2,
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(10),
           child: Column(
             children: [
-              Icon(
-                icon,
-                color: color,
-                size: 28,
-              ),
+              Icon(icon, color: color, size: 28),
               const SizedBox(height: 7),
               Text(
                 '$count',
@@ -350,9 +427,7 @@ class _StaffGpsTrackingScreenState
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 11,
-                ),
+                style: const TextStyle(fontSize: 11),
               ),
             ],
           ),
@@ -361,9 +436,7 @@ class _StaffGpsTrackingScreenState
     );
   }
 
-  Widget connectionBanner(
-    bool serverVerified,
-  ) {
+  Widget connectionBanner(bool serverVerified) {
     final color = serverVerified
         ? Colors.green.shade700
         : Colors.orange.shade800;
@@ -391,8 +464,7 @@ class _StaffGpsTrackingScreenState
             child: Text(
               serverVerified
                   ? 'Firebase server data verified'
-                  : 'Waiting for server verification. '
-                      'Cached data only.',
+                  : 'Offline: Live GPS cannot be verified',
               style: TextStyle(
                 color: color,
                 fontWeight: FontWeight.bold,
@@ -405,6 +477,10 @@ class _StaffGpsTrackingScreenState
     );
   }
 
+  // ==========================================
+  // MAP CONTROLS
+  // ==========================================
+
   Future<void> openMapAttribution() async {
     try {
       final opened = await launchUrl(
@@ -414,24 +490,16 @@ class _StaffGpsTrackingScreenState
         mode: LaunchMode.externalApplication,
       );
 
-      if (!opened && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Unable to open map attribution',
-            ),
-          ),
+      if (!opened) {
+        notify(
+          'Unable to open map attribution',
+          error: true,
         );
       }
     } catch (_) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Unable to open map attribution',
-          ),
-        ),
+      notify(
+        'Unable to open map attribution',
+        error: true,
       );
     }
   }
@@ -439,7 +507,7 @@ class _StaffGpsTrackingScreenState
   void focusAllStaff(
     List<Map<String, dynamic>> activeStaff,
   ) {
-    if (!mapReady || activeStaff.isEmpty) {
+    if (!mapReady || !showMap || activeStaff.isEmpty) {
       return;
     }
 
@@ -469,18 +537,34 @@ class _StaffGpsTrackingScreenState
     );
   }
 
-  void focusStaff(
-    Map<String, dynamic> data,
-  ) {
+  void focusStaff(Map<String, dynamic> data) {
     if (!mapReady ||
         !showMap ||
         !validCoordinates(data)) {
       return;
     }
 
+    mapController.move(locationPoint(data), 17);
+
+    if (scrollController.hasClients) {
+      scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  void changeZoom(double amount) {
+    if (!mapReady || !showMap) return;
+
+    final camera = mapController.camera;
+
     mapController.move(
-      locationPoint(data),
-      17,
+      camera.center,
+      (camera.zoom + amount)
+          .clamp(3.0, 19.0)
+          .toDouble(),
     );
   }
 
@@ -492,11 +576,7 @@ class _StaffGpsTrackingScreenState
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(
-          icon,
-          color: color,
-          size: 17,
-        ),
+        Icon(icon, color: color, size: 17),
         const SizedBox(width: 4),
         Text(
           title,
@@ -509,14 +589,17 @@ class _StaffGpsTrackingScreenState
     );
   }
 
+  // ==========================================
+  // LIVE STAFF MAP
+  // ==========================================
+
   Widget liveMap(
     List<Map<String, dynamic>> activeStaff,
     bool serverVerified,
   ) {
     final markers = activeStaff.map((data) {
       final name =
-          data['staffName']?.toString() ??
-              'Staff';
+          data['staffName']?.toString() ?? 'Staff';
 
       final role =
           data['role']?.toString() ?? '';
@@ -540,11 +623,8 @@ class _StaffGpsTrackingScreenState
               ),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius:
-                    BorderRadius.circular(8),
-                border: Border.all(
-                  color: color,
-                ),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: color),
               ),
               child: Text(
                 name,
@@ -598,8 +678,7 @@ class _StaffGpsTrackingScreenState
       child: Padding(
         padding: const EdgeInsets.all(10),
         child: Column(
-          crossAxisAlignment:
-              CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
@@ -649,7 +728,21 @@ class _StaffGpsTrackingScreenState
 
             const SizedBox(height: 10),
 
-            if (showMap && serverVerified)
+            if (!serverVerified)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Center(
+                  child: Text(
+                    'Offline: Live GPS cannot be verified.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.orange,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              )
+            else if (showMap)
               SizedBox(
                 height: 330,
                 child: ClipRRect(
@@ -694,7 +787,6 @@ class _StaffGpsTrackingScreenState
                                 'com.uniqueagency.app',
                             maxNativeZoom: 19,
                           ),
-
                           MarkerLayer(
                             markers: markers,
                           ),
@@ -702,8 +794,8 @@ class _StaffGpsTrackingScreenState
                       ),
 
                       Positioned(
-                        right: 10,
                         top: 10,
+                        right: 10,
                         child: Material(
                           color: Colors.white,
                           elevation: 3,
@@ -724,19 +816,8 @@ class _StaffGpsTrackingScreenState
                               ),
                               IconButton(
                                 tooltip: 'Zoom In',
-                                onPressed: () {
-                                  if (!mapReady) return;
-
-                                  final camera =
-                                      mapController.camera;
-
-                                  mapController.move(
-                                    camera.center,
-                                    (camera.zoom + 1)
-                                        .clamp(3.0, 19.0)
-                                        .toDouble(),
-                                  );
-                                },
+                                onPressed: () =>
+                                    changeZoom(1),
                                 icon: const Icon(
                                   Icons.add,
                                   color: navy,
@@ -744,19 +825,8 @@ class _StaffGpsTrackingScreenState
                               ),
                               IconButton(
                                 tooltip: 'Zoom Out',
-                                onPressed: () {
-                                  if (!mapReady) return;
-
-                                  final camera =
-                                      mapController.camera;
-
-                                  mapController.move(
-                                    camera.center,
-                                    (camera.zoom - 1)
-                                        .clamp(3.0, 19.0)
-                                        .toDouble(),
-                                  );
-                                },
+                                onPressed: () =>
+                                    changeZoom(-1),
                                 icon: const Icon(
                                   Icons.remove,
                                   color: navy,
@@ -767,36 +837,11 @@ class _StaffGpsTrackingScreenState
                         ),
                       ),
 
-                      if (activeStaff.isEmpty)
-                        Positioned(
-                          top: 12,
-                          left: 10,
-                          right: 65,
-                          child: Container(
-                            padding:
-                                const EdgeInsets.all(9),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius:
-                                  BorderRadius.circular(9),
-                            ),
-                            child: const Text(
-                              'No active staff GPS available',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: navy,
-                                fontWeight:
-                                    FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ),
-
                       Positioned(
-                        right: 0,
                         bottom: 0,
+                        right: 0,
                         child: Material(
-                          color: Colors.white,
+                          color: Colors.white70,
                           child: InkWell(
                             onTap: openMapAttribution,
                             child: const Padding(
@@ -805,9 +850,7 @@ class _StaffGpsTrackingScreenState
                                 '© OpenStreetMap contributors',
                                 style: TextStyle(
                                   fontSize: 10,
-                                  color: Colors.black87,
-                                  decoration:
-                                      TextDecoration.underline,
+                                  color: navy,
                                 ),
                               ),
                             ),
@@ -819,14 +862,15 @@ class _StaffGpsTrackingScreenState
                 ),
               ),
 
-            if (showMap && !serverVerified)
+            if (serverVerified &&
+                showMap &&
+                activeStaff.isEmpty)
               const Padding(
-                padding: EdgeInsets.all(20),
-                child: Center(
-                  child: Text(
-                    'Map hidden until server '
-                    'data is verified.',
-                    textAlign: TextAlign.center,
+                padding: EdgeInsets.all(10),
+                child: Text(
+                  'No staff with recent verified GPS.',
+                  style: TextStyle(
+                    color: Colors.orange,
                   ),
                 ),
               ),
@@ -838,38 +882,31 @@ class _StaffGpsTrackingScreenState
               runSpacing: 8,
               children: [
                 mapLegend(
-                  'Delivery',
-                  Colors.blue.shade700,
-                  Icons.delivery_dining,
+                  'Delivery Boy',
+                  roleColor('delivery_boy'),
+                  roleIcon('delivery_boy'),
                 ),
                 mapLegend(
-                  'Marketing',
-                  Colors.orange.shade800,
-                  Icons.directions_bike,
+                  'Salesman',
+                  roleColor('salesman'),
+                  roleIcon('salesman'),
                 ),
                 mapLegend(
                   'Receptionist',
-                  Colors.purple.shade700,
-                  Icons.person_pin_circle,
+                  roleColor('receptionist'),
+                  roleIcon('receptionist'),
                 ),
               ],
-            ),
-
-            const SizedBox(height: 8),
-
-            const Text(
-              'Only recent, verified duty locations '
-              'are displayed. GPS updates may be delayed.',
-              style: TextStyle(
-                color: Colors.grey,
-                fontSize: 11,
-              ),
             ),
           ],
         ),
       ),
     );
   }
+
+  // ==========================================
+  // STAFF GPS DETAILS CARD
+  // ==========================================
 
   Widget staffCard(
     Map<String, dynamic> data,
@@ -902,8 +939,7 @@ class _StaffGpsTrackingScreenState
       child: Padding(
         padding: const EdgeInsets.all(15),
         child: Column(
-          crossAxisAlignment:
-              CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
@@ -925,8 +961,7 @@ class _StaffGpsTrackingScreenState
                         name,
                         style: const TextStyle(
                           fontSize: 18,
-                          fontWeight:
-                              FontWeight.bold,
+                          fontWeight: FontWeight.bold,
                           color: navy,
                         ),
                       ),
@@ -958,8 +993,7 @@ class _StaffGpsTrackingScreenState
                     status,
                     style: TextStyle(
                       color: color,
-                      fontWeight:
-                          FontWeight.bold,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
                 ),
@@ -968,36 +1002,36 @@ class _StaffGpsTrackingScreenState
 
             const SizedBox(height: 12),
 
-            Text(
-              'Recorded Distance: '
-              '${distance.toStringAsFixed(2)} km',
-              style: const TextStyle(
-                fontSize: 21,
-                color: navy,
-                fontWeight: FontWeight.w900,
+            if (serverVerified) ...[
+              Text(
+                'Recorded Distance: '
+                '${distance.toStringAsFixed(2)} km',
+                style: const TextStyle(
+                  fontSize: 21,
+                  color: navy,
+                  fontWeight: FontWeight.w900,
+                ),
               ),
-            ),
 
-            const SizedBox(height: 8),
-
-            Text(
-              'Last Update: '
-              '${dateText(data['updatedAt'])}',
-            ),
-
-            if (attendance != null) ...[
-              const SizedBox(height: 5),
+              const SizedBox(height: 8),
 
               Text(
-                'Check-in: '
-                '${dateText(attendance['checkInAt'])}',
+                'Last Update: '
+                '${dateText(data['updatedAt'])}',
               ),
 
-              if (attendance['checkOutAt'] != null)
+              if (attendance != null) ...[
+                const SizedBox(height: 5),
                 Text(
-                  'Check-out: '
-                  '${dateText(attendance['checkOutAt'])}',
+                  'Check-in: '
+                  '${dateText(attendance['checkInAt'])}',
                 ),
+                if (attendance['checkOutAt'] != null)
+                  Text(
+                    'Check-out: '
+                    '${dateText(attendance['checkOutAt'])}',
+                  ),
+              ],
             ],
 
             if (status == 'Recent GPS') ...[
@@ -1027,28 +1061,16 @@ class _StaffGpsTrackingScreenState
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: navy,
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: () {
-                      focusStaff(data);
-
-                      final scrollable =
-                          Scrollable.maybeOf(context);
-
-                      scrollable?.position.animateTo(
-                        0,
-                        duration:
-                            const Duration(milliseconds: 400),
-                        curve: Curves.easeOut,
-                      );
-                    },
+                    onPressed: () => focusStaff(data),
                     icon: const Icon(
                       Icons.location_searching,
                     ),
                     label: const Text(
                       'Locate Staff on Map',
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: navy,
+                      foregroundColor: Colors.white,
                     ),
                   ),
                 ),
@@ -1057,9 +1079,7 @@ class _StaffGpsTrackingScreenState
                 padding: EdgeInsets.only(top: 8),
                 child: Text(
                   'Live location unavailable.',
-                  style: TextStyle(
-                    color: Colors.grey,
-                  ),
+                  style: TextStyle(color: Colors.grey),
                 ),
               ),
 
@@ -1078,12 +1098,18 @@ class _StaffGpsTrackingScreenState
     );
   }
 
+  // ==========================================
+  // GPS DASHBOARD
+  // ==========================================
+
   Widget gpsDashboard() {
     return StreamBuilder<
         QuerySnapshot<Map<String, dynamic>>>(
       stream: usersStream,
       builder: (context, usersSnapshot) {
         if (usersSnapshot.hasError) {
+          mapReady = false;
+
           return Center(
             child: Text(
               'Staff Error: ${usersSnapshot.error}',
@@ -1092,14 +1118,15 @@ class _StaffGpsTrackingScreenState
         }
 
         if (!usersSnapshot.hasData) {
+          mapReady = false;
+
           return const Center(
             child: CircularProgressIndicator(),
           );
         }
 
         final staffUsers = {
-          for (final doc
-              in usersSnapshot.data!.docs)
+          for (final doc in usersSnapshot.data!.docs)
             if ([
               'salesman',
               'delivery_boy',
@@ -1113,6 +1140,8 @@ class _StaffGpsTrackingScreenState
           stream: attendanceStream,
           builder: (context, attendanceSnapshot) {
             if (attendanceSnapshot.hasError) {
+              mapReady = false;
+
               return Center(
                 child: Text(
                   'Attendance Error: '
@@ -1122,6 +1151,8 @@ class _StaffGpsTrackingScreenState
             }
 
             if (!attendanceSnapshot.hasData) {
+              mapReady = false;
+
               return const Center(
                 child: CircularProgressIndicator(),
               );
@@ -1138,10 +1169,11 @@ class _StaffGpsTrackingScreenState
               stream: locationStream,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
+                  mapReady = false;
+
                   return Center(
                     child: Padding(
-                      padding:
-                          const EdgeInsets.all(20),
+                      padding: const EdgeInsets.all(20),
                       child: Text(
                         'GPS Error: ${snapshot.error}',
                         textAlign: TextAlign.center,
@@ -1151,19 +1183,54 @@ class _StaffGpsTrackingScreenState
                 }
 
                 if (!snapshot.hasData) {
+                  mapReady = false;
+
                   return const Center(
-                    child:
-                        CircularProgressIndicator(),
+                    child: CircularProgressIndicator(),
                   );
                 }
 
                 final serverVerified =
-                    !snapshot.data!.metadata.isFromCache &&
-                    !snapshot.data!.metadata.hasPendingWrites &&
-                    !attendanceSnapshot.data!.metadata.isFromCache &&
-                    !attendanceSnapshot.data!.metadata.hasPendingWrites &&
-                    !usersSnapshot.data!.metadata.isFromCache &&
-                    !usersSnapshot.data!.metadata.hasPendingWrites;
+                    verified(snapshot.data!.metadata) &&
+                    verified(
+                      attendanceSnapshot.data!.metadata,
+                    ) &&
+                    verified(
+                      usersSnapshot.data!.metadata,
+                    );
+
+                if (!serverVerified) {
+                  mapReady = false;
+
+                  return ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      connectionBanner(false),
+                      const SizedBox(height: 20),
+                      const Icon(
+                        Icons.cloud_off_rounded,
+                        color: Colors.orange,
+                        size: 65,
+                      ),
+                      const SizedBox(height: 15),
+                      const Text(
+                        'Offline: Live GPS cannot be verified.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: navy,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 15),
+                      ElevatedButton.icon(
+                        onPressed:
+                            refreshing ? null : refreshGps,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('RETRY CONNECTION'),
+                      ),
+                    ],
+                  );
+                }
 
                 final all = snapshot.data!.docs
                     .where((doc) {
@@ -1178,12 +1245,13 @@ class _StaffGpsTrackingScreenState
                     .toList();
 
                 all.sort(
-                  (a, b) => (a['staffName'] ?? '')
-                      .toString()
-                      .compareTo(
-                        (b['staffName'] ?? '')
-                            .toString(),
-                      ),
+                  (a, b) =>
+                      (a['staffName'] ?? '')
+                          .toString()
+                          .compareTo(
+                            (b['staffName'] ?? '')
+                                .toString(),
+                          ),
                 );
 
                 Map<String, dynamic>? duty(
@@ -1226,13 +1294,10 @@ class _StaffGpsTrackingScreenState
                   (d) => status(d) == 'Recent GPS',
                 ).toList();
 
-                if (!serverVerified) {
-                  mapReady = false;
-                }
-
                 return RefreshIndicator(
                   onRefresh: refreshGps,
                   child: ListView(
+                    controller: scrollController,
                     physics:
                         const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.all(12),
@@ -1242,16 +1307,13 @@ class _StaffGpsTrackingScreenState
                         style: TextStyle(
                           color: navy,
                           fontSize: 21,
-                          fontWeight:
-                              FontWeight.w900,
+                          fontWeight: FontWeight.w900,
                         ),
                       ),
 
                       const SizedBox(height: 12),
 
-                      connectionBanner(
-                        serverVerified,
-                      ),
+                      connectionBanner(serverVerified),
 
                       Row(
                         children: [
@@ -1261,14 +1323,12 @@ class _StaffGpsTrackingScreenState
                             Colors.green,
                             Icons.gps_fixed,
                           ),
-
                           counter(
                             'Inactive',
                             inactive,
                             Colors.grey,
                             Icons.gps_off,
                           ),
-
                           counter(
                             'Unverified / Stale',
                             stale,
@@ -1284,8 +1344,7 @@ class _StaffGpsTrackingScreenState
                         value: roleFilter,
                         decoration:
                             const InputDecoration(
-                          labelText:
-                              'Filter Staff Role',
+                          labelText: 'Filter Staff Role',
                           border: OutlineInputBorder(),
                         ),
                         items: const [
@@ -1293,26 +1352,19 @@ class _StaffGpsTrackingScreenState
                             value: 'All',
                             child: Text('All Staff'),
                           ),
-
                           DropdownMenuItem(
                             value: 'delivery_boy',
-                            child: Text(
-                              'Delivery Boys',
-                            ),
+                            child: Text('Delivery Boys'),
                           ),
-
                           DropdownMenuItem(
                             value: 'salesman',
                             child: Text(
                               'Marketing / Sales Staff',
                             ),
                           ),
-
                           DropdownMenuItem(
                             value: 'receptionist',
-                            child: Text(
-                              'Receptionists',
-                            ),
+                            child: Text('Receptionists'),
                           ),
                         ],
                         onChanged: (v) {
@@ -1332,15 +1384,13 @@ class _StaffGpsTrackingScreenState
                       ),
 
                       const Padding(
-                        padding:
-                            EdgeInsets.only(bottom: 10),
+                        padding: EdgeInsets.only(bottom: 10),
                         child: Text(
                           'STAFF GPS DETAILS',
                           style: TextStyle(
                             color: navy,
                             fontSize: 17,
-                            fontWeight:
-                                FontWeight.w900,
+                            fontWeight: FontWeight.w900,
                           ),
                         ),
                       ),
@@ -1386,123 +1436,147 @@ class _StaffGpsTrackingScreenState
     );
   }
 
+  // ==========================================
+  // ADMIN ACCESS VERIFICATION
+  // ==========================================
+
   @override
   Widget build(BuildContext context) {
-    final user =
-        FirebaseAuth.instance.currentUser;
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.authStateChanges(),
+      builder: (context, authSnapshot) {
+        final user =
+            FirebaseAuth.instance.currentUser;
 
-    return Scaffold(
-      backgroundColor:
-          const Color(0xFFEDF2FA),
+        if (user == null || user.uid != adminUid) {
+          mapReady = false;
 
-      appBar: AppBar(
-        title: const Text(
-          'Staff GPS Tracking',
-        ),
-        backgroundColor: navy,
-        foregroundColor: Colors.white,
-        actions: [
-          if (user != null)
-            StreamBuilder<
-                DocumentSnapshot<Map<String, dynamic>>>(
-              stream: adminStream,
-              builder: (context, snapshot) {
-                final data =
-                    snapshot.data?.data();
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text('Staff GPS Tracking'),
+              backgroundColor: navy,
+              foregroundColor: Colors.white,
+            ),
+            body: const Center(
+              child: Text('Please login again'),
+            ),
+          );
+        }
 
-                final allowed =
-                    !snapshot.hasError &&
-                    data?['role'] == 'admin' &&
-                    data?['active'] == true;
+        return StreamBuilder<
+            DocumentSnapshot<Map<String, dynamic>>>(
+          stream: adminStream,
+          builder: (context, snapshot) {
+            final data = snapshot.data?.data();
 
-                if (!allowed) {
-                  return const SizedBox.shrink();
-                }
+            final allowed =
+                !snapshot.hasError &&
+                snapshot.hasData &&
+                data?['role'] == 'admin' &&
+                data?['active'] == true &&
+                verified(snapshot.data!.metadata);
 
-                return refreshing
-                    ? const Padding(
+            if (!allowed) {
+              mapReady = false;
+            }
+
+            Widget body;
+
+            if (snapshot.hasError) {
+              body = const Center(
+                child: Text(
+                  'Unable to verify Admin access',
+                ),
+              );
+            } else if (!snapshot.hasData) {
+              body = const Center(
+                child: CircularProgressIndicator(),
+              );
+            } else if (!verified(
+              snapshot.data!.metadata,
+            )) {
+              body = const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.privacy_tip_outlined,
+                        color: Colors.orange,
+                        size: 65,
+                      ),
+                      SizedBox(height: 15),
+                      Text(
+                        'Offline: Admin access and GPS '
+                        'cannot be verified.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      SizedBox(height: 8),
+                      Text(
+                        'Please turn ON internet.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            } else if (!allowed) {
+              body = const Center(
+                child: Text('Admin access only'),
+              );
+            } else {
+              body = Column(
+                children: [
+                  routeHistoryButton(),
+                  Expanded(
+                    child: gpsDashboard(),
+                  ),
+                ],
+              );
+            }
+
+            return Scaffold(
+              backgroundColor:
+                  const Color(0xFFEDF2FA),
+              appBar: AppBar(
+                title: const Text(
+                  'Staff GPS Tracking',
+                ),
+                backgroundColor: navy,
+                foregroundColor: Colors.white,
+                actions: [
+                  if (allowed)
+                    if (refreshing)
+                      const Padding(
                         padding: EdgeInsets.all(15),
                         child: SizedBox(
                           width: 22,
                           height: 22,
-                          child:
-                              CircularProgressIndicator(
+                          child: CircularProgressIndicator(
                             strokeWidth: 2,
                             color: Colors.white,
                           ),
                         ),
                       )
-                    : IconButton(
+                    else
+                      IconButton(
                         tooltip: 'Refresh GPS',
                         onPressed: refreshGps,
                         icon: const Icon(
                           Icons.refresh_rounded,
                         ),
-                      );
-              },
-            ),
-        ],
-      ),
-
-      body: user == null
-          ? const Center(
-              child: Text(
-                'Please login again',
-              ),
-            )
-          : StreamBuilder<
-              DocumentSnapshot<Map<String, dynamic>>>(
-              stream: adminStream,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return const Center(
-                    child: Text(
-                      'Unable to verify Admin access',
-                    ),
-                  );
-                }
-
-                if (!snapshot.hasData) {
-                  return const Center(
-                    child:
-                        CircularProgressIndicator(),
-                  );
-                }
-
-                final data =
-                    snapshot.data!.data();
-
-                if (data == null ||
-                    data['role'] != 'admin' ||
-                    data['active'] != true) {
-                  mapReady = false;
-
-                  return const Center(
-                    child: Text(
-                      'Admin access only',
-                    ),
-                  );
-                }
-
-                if (snapshot.data!.metadata.isFromCache ||
-                    snapshot.data!.metadata.hasPendingWrites) {
-                  mapReady = false;
-
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(20),
-                      child: Text(
-                        'Waiting for server verification '
-                        'of Admin access.',
-                        textAlign: TextAlign.center,
                       ),
-                    ),
-                  );
-                }
-
-                return gpsDashboard();
-              },
-            ),
+                ],
+              ),
+              body: body,
+            );
+          },
+        );
+      },
     );
   }
 }
