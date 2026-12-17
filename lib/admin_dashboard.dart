@@ -9,6 +9,7 @@ import 'package:video_player/video_player.dart';
 import 'main.dart' as existing;
 import 'stock_screen.dart';
 import 'retailer_screen.dart';
+import 'retailer_credit_screen.dart';
 import 'order_management_screen.dart';
 import 'staff_management_screen.dart';
 import 'payment_management_screen.dart';
@@ -149,7 +150,7 @@ class AdminDashboard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      'FMCG Distribution • Admin',
+                      'FMCG Distribution 鈥� Admin',
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 11,
@@ -306,6 +307,14 @@ class AdminDashboard extends StatelessWidget {
                         Icons.account_balance_wallet_rounded,
                         const Color(0xFF173E80),
                         const PaymentManagementScreen(),
+                      ),
+
+                      action(
+                        context,
+                        'Retailer Credit',
+                        Icons.account_balance_wallet_rounded,
+                        const Color(0xFFB8860B),
+                        const RetailerCreditScreen(),
                       ),
 
                       action(
@@ -762,7 +771,7 @@ class _AdminLiveCountersState
                         !paymentSnapshot.hasError
                     ? paymentSnapshot.data!.docs.length
                         .toString()
-                    : '—';
+                    : '鈥�';
 
             return Column(
               children: [
@@ -777,19 +786,19 @@ class _AdminLiveCountersState
                   children: [
                     counter(
                       "Today's Orders",
-                      ready ? today.toString() : '—',
+                      ready ? today.toString() : '鈥�',
                       Icons.shopping_cart_rounded,
                       const Color(0xFF1769E8),
                     ),
                     counter(
                       'Pending Orders',
-                      ready ? pending.toString() : '—',
+                      ready ? pending.toString() : '鈥�',
                       Icons.pending_actions_rounded,
                       const Color(0xFFE58A00),
                     ),
                     counter(
                       'Final Bills',
-                      ready ? bills.toString() : '—',
+                      ready ? bills.toString() : '鈥�',
                       Icons.receipt_long_rounded,
                       const Color(0xFF159D75),
                     ),
@@ -936,7 +945,7 @@ class _AdminLiveAdvertisementState
               ),
               const SizedBox(height: 5),
               const Text(
-                'FMCG Distribution • Nizamabad',
+                'FMCG Distribution 鈥� Nizamabad',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Colors.white70,
@@ -993,7 +1002,7 @@ class _AdminLiveAdvertisementState
 
         final message = live
             ? (data['message'] ?? '').toString()
-            : 'Welcome to Unique Agency • Arsapally, Nizamabad';
+            : 'Welcome to Unique Agency 鈥� Arsapally, Nizamabad';
 
         final mediaUrl =
             (data['mediaUrl'] ?? '').toString();
