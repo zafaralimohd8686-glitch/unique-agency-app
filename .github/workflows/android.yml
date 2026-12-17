@@ -1,4 +1,3 @@
-
 name: Unique Agency Android APK
 
 on:
@@ -33,7 +32,13 @@ jobs:
       - name: Generate Android Project
         run: flutter create --platforms=android --org com.uniqueagency --project-name app .
 
-      - name: Configure Thermal Printer and GPS Permissions
+      - name: Configure Foreground Admin Notifications
+        run: |
+          target=android/app/src/main/kotlin/com/uniqueagency/app/MainActivity.kt
+          test -f "$target"
+          cp android_templates/AdminMainActivity.kt "$target"
+
+      - name: Configure Thermal Printer GPS and Notification Permissions
         run: |
           python3 - <<'PY'
           import re
@@ -44,10 +49,15 @@ jobs:
               Path("android/app/build.gradle")
           ]
 
-          gradle = next((p for p in gradle_files if p.exists()), None)
+          gradle = next(
+              (p for p in gradle_files if p.exists()),
+              None
+          )
 
           if gradle is None:
-              raise SystemExit("Android app Gradle file not found")
+              raise SystemExit(
+                  "Android app Gradle file not found"
+              )
 
           content = gradle.read_text()
 
@@ -65,34 +75,55 @@ jobs:
               )
 
           if count == 0:
-              if re.search(r'minSdk\s*=\s*24|minSdkVersion\s+24', content):
+              if re.search(
+                  r'minSdk\s*=\s*24|minSdkVersion\s+24',
+                  content
+              ):
                   print("Minimum SDK already set to 24")
               else:
-                  raise SystemExit("Could not safely set Minimum SDK to 24")
+                  raise SystemExit(
+                      "Could not safely set Minimum SDK to 24"
+                  )
           else:
               gradle.write_text(updated)
               print("Minimum SDK set to 24")
 
-          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          manifest = Path(
+              "android/app/src/main/AndroidManifest.xml"
+          )
 
           if not manifest.exists():
-              raise SystemExit("AndroidManifest.xml not found")
+              raise SystemExit(
+                  "AndroidManifest.xml not found"
+              )
 
           xml = manifest.read_text()
 
           permissions = [
               '<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />',
+
               '<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />',
+
               '<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />',
+
               '<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />',
+
               '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
-              '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />'
+
+              '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+
+              '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />'
           ]
 
           for permission in permissions:
-              name = re.search(r'android:name="([^"]+)"', permission).group(1)
+
+              name = re.search(
+                  r'android:name="([^"]+)"',
+                  permission
+              ).group(1)
 
               if name not in xml:
+
                   xml = re.sub(
                       r'(<manifest\b[^>]*>)',
                       r'\1\n    ' + permission,
@@ -110,11 +141,19 @@ jobs:
               </receiver>'''
 
           if "com.codingdevs.thermal_printer.usb.UsbReceiver" not in xml:
-              xml = xml.replace("</application>", receiver + "\n    </application>")
+
+              xml = xml.replace(
+                  "</application>",
+                  receiver + "\n    </application>"
+              )
 
           manifest.write_text(xml)
 
-          print("Bluetooth, USB printer and GPS permissions configured successfully")
+          print("Bluetooth permissions configured")
+          print("USB printer configured")
+          print("GPS permissions configured")
+          print("Notification permissions configured")
+
           PY
 
       - name: Disable Broken Android Lint Tasks
@@ -135,6 +174,7 @@ jobs:
                   }
               }
           }
+
           EOF
 
           echo "Disabled lintVital tasks in $FILE"
@@ -150,49 +190,95 @@ jobs:
           source = Path("google-services.json")
 
           if not source.exists():
-              raise SystemExit("ERROR: google-services.json not found")
+              raise SystemExit(
+                  "ERROR: google-services.json not found"
+              )
 
-          data = json.loads(source.read_text())
+          data = json.loads(
+              source.read_text()
+          )
 
           packages = [
-              client.get("client_info", {}).get("android_client_info", {}).get("package_name")
-              for client in data.get("client", [])
+              client.get(
+                  "client_info", {}
+              ).get(
+                  "android_client_info", {}
+              ).get(
+                  "package_name"
+              )
+              for client in data.get(
+                  "client", []
+              )
           ]
 
           if "com.uniqueagency.app" not in packages:
-              raise SystemExit("ERROR: Firebase package must be com.uniqueagency.app")
 
-          Path("android/app").mkdir(parents=True, exist_ok=True)
-          shutil.copy2(source, "android/app/google-services.json")
+              raise SystemExit(
+                  "ERROR: Firebase package must be com.uniqueagency.app"
+              )
+
+          Path("android/app").mkdir(
+              parents=True,
+              exist_ok=True
+          )
+
+          shutil.copy2(
+              source,
+              "android/app/google-services.json"
+          )
 
           settings = next(
-              (p for p in [
-                  Path("android/settings.gradle.kts"),
-                  Path("android/settings.gradle")
-              ] if p.exists()), None
+              (
+                  p for p in [
+                      Path("android/settings.gradle.kts"),
+                      Path("android/settings.gradle")
+                  ]
+                  if p.exists()
+              ),
+              None
           )
 
           app_gradle = next(
-              (p for p in [
-                  Path("android/app/build.gradle.kts"),
-                  Path("android/app/build.gradle")
-              ] if p.exists()), None
+              (
+                  p for p in [
+                      Path("android/app/build.gradle.kts"),
+                      Path("android/app/build.gradle")
+                  ]
+                  if p.exists()
+              ),
+              None
           )
 
           if settings is None or app_gradle is None:
-              raise SystemExit("ERROR: Android Gradle files not found")
+
+              raise SystemExit(
+                  "ERROR: Android Gradle files not found"
+              )
 
           def add_plugin(path, plugin_line):
+
               content = path.read_text()
 
               if "com.google.gms.google-services" in content:
-                  print("Plugin already present:", path)
+
+                  print(
+                      "Plugin already present:",
+                      path
+                  )
+
                   return
 
-              match = re.search(r"plugins\s*\{", content)
+              match = re.search(
+                  r"plugins\s*\{",
+                  content
+              )
 
               if not match:
-                  raise SystemExit("ERROR: plugins block missing in " + str(path))
+
+                  raise SystemExit(
+                      "ERROR: plugins block missing in "
+                      + str(path)
+                  )
 
               content = (
                   content[:match.end()]
@@ -204,22 +290,37 @@ jobs:
               path.write_text(content)
 
           if settings.suffix == ".kts":
+
               settings_plugin = 'id("com.google.gms.google-services") version "4.4.2" apply false'
+
               app_plugin = 'id("com.google.gms.google-services")'
+
           else:
+
               settings_plugin = "id 'com.google.gms.google-services' version '4.4.2' apply false"
+
               app_plugin = "id 'com.google.gms.google-services'"
 
-          add_plugin(settings, settings_plugin)
-          add_plugin(app_gradle, app_plugin)
+          add_plugin(
+              settings,
+              settings_plugin
+          )
 
-          print("Firebase configuration completed successfully.")
+          add_plugin(
+              app_gradle,
+              app_plugin
+          )
+
+          print(
+              "Firebase configuration completed successfully."
+          )
+
           PY
 
       - name: Install Flutter Dependencies
         run: flutter pub get
 
-      - name: Build Release APK
+      - name: Build Unique Agency Admin APK
         run: flutter build apk --release
 
       - name: Upload APK
