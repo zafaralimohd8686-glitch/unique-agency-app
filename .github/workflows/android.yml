@@ -32,6 +32,43 @@ jobs:
       - name: Generate Android Project
         run: flutter create --platforms=android --org com.uniqueagency --project-name app .
 
+      - name: Configure Admin Golden Icon and App Name
+        run: |
+          python3 -m pip install Pillow
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          from PIL import Image
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          ns = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", ns)
+          ET.register_namespace("tools", "http://schemas.android.com/tools")
+          tree = ET.parse(manifest)
+          app = tree.getroot().find("application")
+          if app is None:
+              raise SystemExit("Android application tag missing")
+          app.set(f"{{{ns}}}label", "Unique Agency Admin")
+          app.set(f"{{{ns}}}icon", "@mipmap/ic_launcher")
+          app.set(f"{{{ns}}}roundIcon", "@mipmap/ic_launcher_round")
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+
+          image = Image.open("admin_app_icon.png").convert("RGBA")
+          res = Path("android/app/src/main/res")
+          for density, size in {
+              "mdpi": 48, "hdpi": 72, "xhdpi": 96,
+              "xxhdpi": 144, "xxxhdpi": 192
+          }.items():
+              folder = res / f"mipmap-{density}"
+              folder.mkdir(parents=True, exist_ok=True)
+              icon = image.resize((size, size), Image.Resampling.LANCZOS)
+              for name in ("ic_launcher", "ic_launcher_round"):
+                  icon.save(folder / f"{name}.png")
+          for folder in res.glob("mipmap-anydpi*"):
+              for name in ("ic_launcher", "ic_launcher_round"):
+                  (folder / f"{name}.xml").unlink(missing_ok=True)
+          PY
+
       - name: Configure Foreground Admin Notifications
         run: |
           target=android/app/src/main/kotlin/com/uniqueagency/app/MainActivity.kt
