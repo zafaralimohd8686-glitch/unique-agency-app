@@ -15,6 +15,8 @@ import 'staff_management_screen.dart';
 import 'payment_management_screen.dart';
 import 'advertisement_management_screen.dart';
 import 'staff_gps_tracking_screen.dart';
+import 'reports_screen.dart';
+import 'admin_foreground_alerts.dart';
 
 const Color adminNavy = Color(0xFF08275D);
 const Color adminGold = Color(0xFFFFD66B);
@@ -125,10 +127,17 @@ class AdminDashboard extends StatelessWidget {
                     ),
                   ],
                 ),
-                child: const Icon(
-                  Icons.icecream_rounded,
-                  color: adminNavy,
-                  size: 38,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: Image.asset(
+                    'admin_app_icon.png',
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const Icon(
+                      Icons.icecream_rounded,
+                      color: adminNavy,
+                      size: 38,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -140,7 +149,7 @@ class AdminDashboard extends StatelessWidget {
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
-                        'UNIQUE AGENCY',
+                        'UNIQUE AGENCY ADMIN',
                         style: TextStyle(
                           color: adminGold,
                           fontSize: 23,
@@ -200,7 +209,7 @@ class AdminDashboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return AdminForegroundAlerts(child: Scaffold(
       backgroundColor: adminBackground,
       body: SafeArea(
         child: ListView(
@@ -349,20 +358,12 @@ class AdminDashboard extends StatelessWidget {
                         const AdvertisementManagementScreen(),
                       ),
 
-                      AdminPremiumAction(
-                        title: 'Reports',
-                        icon: Icons.analytics_rounded,
-                        color: const Color(0xFFE88918),
-                        onTap: () {
-                          ScaffoldMessenger.of(context)
-                              .showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Reports will be added in a future update.',
-                              ),
-                            ),
-                          );
-                        },
+                      action(
+                        context,
+                        'Reports',
+                        Icons.analytics_rounded,
+                        const Color(0xFFE88918),
+                        const ReportsScreen(),
                       ),
 
                       action(
@@ -393,7 +394,7 @@ class AdminDashboard extends StatelessWidget {
 
             const Center(
               child: Text(
-                'UNIQUE AGENCY\nFMCG Distribution System',
+                'UNIQUE AGENCY ADMIN\nFMCG Distribution System',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: adminNavy,
@@ -407,7 +408,7 @@ class AdminDashboard extends StatelessWidget {
           ],
         ),
       ),
-    );
+    ));
   }
 }
 
