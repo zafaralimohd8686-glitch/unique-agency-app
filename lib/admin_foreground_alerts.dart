@@ -14,6 +14,8 @@ class _AdminForegroundAlertsState extends State<AdminForegroundAlerts> with Widg
   static const _channel=MethodChannel('unique_agency/admin_alerts');
   final _subscriptions=<StreamSubscription<QuerySnapshot<Map<String,dynamic>>>>[];
   final _seen=<String,Set<String>>{};
+  final _orderStates=<String,Map<String,dynamic>>{};
+  bool _ordersInitialized=false;
   OverlayEntry? _banner;
   Timer? _timer;
   bool _active=false;
@@ -39,7 +41,10 @@ class _AdminForegroundAlertsState extends State<AdminForegroundAlerts> with Widg
       if(!mounted||FirebaseAuth.instance.currentUser?.uid!=uid||account.data()?['active']!=true||account.data()?['role']!='admin')return;
       _uid=uid;
       for(final name in ['orders','payments']){
-        final sub=db.collection(name).where('status',isEqualTo:'Pending').snapshots(includeMetadataChanges:true).listen(
+        final Query<Map<String,dynamic>> query = name=='orders'
+            ? db.collection(name)
+            : db.collection(name).where('status',isEqualTo:'Pending');
+        final sub=query.snapshots(includeMetadataChanges:true).listen(
           (s)=>_onSnapshot(name,s),onError:(Object error){debugPrint('Admin alerts unavailable: $error');});
         _subscriptions.add(sub);
       }
@@ -48,16 +53,90 @@ class _AdminForegroundAlertsState extends State<AdminForegroundAlerts> with Widg
   }
   void _onSnapshot(String name,QuerySnapshot<Map<String,dynamic>> snapshot){
     if(!mounted||FirebaseAuth.instance.currentUser?.uid!=_uid||snapshot.metadata.isFromCache||snapshot.metadata.hasPendingWrites)return;
+    if(name=='orders'){
+      _onOrders(snapshot);
+      return;
+    }
     final ids=snapshot.docs.map((doc)=>doc.id).toSet();
     if(!_seen.containsKey(name)){_seen[name]=ids;return;}
     final added=ids.difference(_seen[name]!);
     _seen[name]!.addAll(ids);
     if(!_active||added.isEmpty)return;
     final count=added.length;
-    final title=name=='orders'?'New Order':'New Payment';
+    const title='New Payment Received';
     final body=count==1?'A new request is waiting for your review.':count.toString()+' new requests are waiting for your review.';
     _notify(title,body);
   }
+  bool _isConfirmed(Map<String,dynamic> data) =>
+      data['confirmed']==true ||
+      data['status']=='Confirmed';
+
+  bool _isDelivered(Map<String,dynamic> data) =>
+      data['deliveryStatus']=='Delivered' ||
+      data['status']=='Delivered';
+
+  void _onOrders(QuerySnapshot<Map<String,dynamic>> snapshot){
+    final next=<String,Map<String,dynamic>>{
+      for(final doc in snapshot.docs) doc.id:doc.data(),
+    };
+
+    // Existing orders at app startup are not new events.
+    if(!_ordersInitialized){
+      _orderStates.addAll(next);
+      _ordersInitialized=true;
+      return;
+    }
+
+    final events=<String,int>{};
+    void add(String title){
+      events.update(title,(count)=>count+1,ifAbsent:()=>1);
+    }
+
+    for(final entry in next.entries){
+      final old=_orderStates[entry.key];
+      final current=entry.value;
+
+      if(old==null){
+        add('New Order Received');
+        if(_isConfirmed(current))add('Order Confirmed');
+        if(current['finalBillGenerated']==true)add('Final Bill Generated');
+        if(_isDelivered(current))add('Delivery Completed');
+        continue;
+      }
+
+      if(!_isConfirmed(old)&&_isConfirmed(current)){
+        add('Order Confirmed');
+      }
+      if(old['finalBillGenerated']!=true &&
+          current['finalBillGenerated']==true){
+        add('Final Bill Generated');
+      }
+      if(!_isDelivered(old)&&_isDelivered(current)){
+        add('Delivery Completed');
+      }
+    }
+
+    // Keep the last server state even while the app is in background,
+    // so background events are not replayed as live foreground alerts.
+    _orderStates
+      ..clear()
+      ..addAll(next);
+
+    if(!_active||events.isEmpty)return;
+
+    if(events.length==1){
+      final event=events.entries.first;
+      _notify(event.key,event.value==1
+          ? 'Open Orders to view the latest update.'
+          : '${event.value} orders updated. Open Orders for details.');
+    }else{
+      final summary=events.entries.map(
+        (event)=>'${event.key}: ${event.value}',
+      ).join(' | ');
+      _notify('New Business Updates',summary);
+    }
+  }
+
   Future<void> _notify(String title,String body) async {
     if(!mounted||!_active)return;
     _hide();
@@ -94,4 +173,3 @@ class _AdminForegroundAlertsState extends State<AdminForegroundAlerts> with Widg
   @override
   Widget build(BuildContext context)=>widget.child;
 }
-
