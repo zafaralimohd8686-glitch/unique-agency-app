@@ -370,11 +370,6 @@ jobs:
           UA_SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
         run: |
           set -euo pipefail
-          if [[ -z "$UA_SIGNING_KEYSTORE" && -z "$UA_SIGNING_PASSWORD" ]]; then
-            echo "::warning::Permanent Android signing not configured. This is a test-only APK; it cannot reliably update earlier installations."
-            echo "artifact=unique-agency-apk-test-only" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           if [[ -z "$UA_SIGNING_KEYSTORE" || -z "$UA_SIGNING_PASSWORD" ]]; then
             echo "::error::Both Android signing secrets are required."
             exit 1
@@ -386,7 +381,7 @@ jobs:
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
           test -x "$APKSIGNER"
           APK=build/app/outputs/flutter-apk/app-release.apk
-          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-key-alias uniqueagency --ks-pass env:UA_SIGNING_PASSWORD --key-pass env:UA_SIGNING_PASSWORD --out "$RUNNER_TEMP/ua-signed.apk" "$APK"
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias uniqueagency --ks-pass env:UA_SIGNING_PASSWORD --key-pass env:UA_SIGNING_PASSWORD --out "$RUNNER_TEMP/ua-signed.apk" "$APK"
           "$APKSIGNER" verify --verbose --print-certs "$RUNNER_TEMP/ua-signed.apk"
           mv "$RUNNER_TEMP/ua-signed.apk" "$APK"
           echo "artifact=unique-agency-apk" >> "$GITHUB_OUTPUT"
