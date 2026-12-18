@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'office_invoices.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -256,6 +257,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
       for(final doc in finalBills){for(final i in _items(doc.data())){brands.add(_s(i['brandName'],'Unknown brand'));}}
       final sorted=brands.toList()..sort();
       return ListView(padding:const EdgeInsets.all(12),children:[
+        FilledButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const PurchaseInvoicesScreen(reportOnly:true))),icon:const Icon(Icons.inventory_2),label:const Text('Purchase Report')),
+
         Row(children:[
           Expanded(child:OutlinedButton(onPressed:()=>_preset(0),child:const Text('Today'))),
           const SizedBox(width:5),Expanded(child:OutlinedButton(onPressed:()=>_preset(1),child:const Text('Month'))),
