@@ -1053,6 +1053,11 @@ class _ProductFormDialogState
 
   late final TextEditingController nameController;
   late final TextEditingController mrpController;
+  late final TextEditingController sellingController;
+  late final TextEditingController purchaseController;
+  late final TextEditingController manualMarginController;
+  bool pricingLoading = false;
+  String? pricingError;
 
   late final TextEditingController
       descriptionController;
@@ -1125,6 +1130,9 @@ class _ProductFormDialogState
       text: old['mrp']?.toString() ?? '',
     );
 
+    sellingController = TextEditingController(text: (old['sellingPrice'] ?? old['wholesalePrice'] ?? old['distributorPrice'] ?? '').toString());
+    purchaseController = TextEditingController(text: (old['purchasePrice'] ?? '').toString());
+    manualMarginController = TextEditingController(text: (old['manualMarginPercent'] ?? old['marginRate'] ?? old['marginPercent'] ?? '').toString());
     descriptionController = TextEditingController(
       text: (old['description'] ?? '').toString(),
     );
@@ -1153,43 +1161,44 @@ class _ProductFormDialogState
               .toString();
     }
 
-    final oldMrpValue = old['mrp'];
+    if (widget.productId != null) loadPrivatePricing();
+  }
 
-    final oldMrp = oldMrpValue is num
-        ? oldMrpValue.toDouble()
-        : 0.0;
+  Future<Map<String, dynamic>> productApi(String action, Map<String, dynamic> data) async {
+    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    if (token == null) throw Exception('Sign in again.');
+    final response = await http.post(Uri.parse('https://unique-agency-desktop.zafaralimohd8686.workers.dev/api/desktop/$action'), headers: {'Content-Type': 'application/json', 'Origin': 'https://unique-agency-desktop.zafaralimohd8686.workers.dev', 'Authorization': 'Bearer $token'}, body: jsonEncode(data)).timeout(const Duration(seconds: 45));
+    final result = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode < 200 || response.statusCode >= 300) throw Exception(result['error'] ?? 'Product pricing request failed.');
+    return result;
+  }
 
-    final oldDpValue =
-        old['distributorPrice'] ??
-        old['wholesalePrice'];
+  Future<void> loadPrivatePricing() async {
+    setState(() { pricingLoading = true; pricingError = null; });
+    try {
+      final data = await productApi('private-product-price', {'productId': widget.productId});
+      if (!mounted) return;
+      if (data['purchasePrice'] != null) purchaseController.text = data['purchasePrice'].toString();
+      if (data['manualMarginPercent'] != null) manualMarginController.text = data['manualMarginPercent'].toString();
+    } catch (_) { if (mounted) setState(() => pricingError = 'Unable to load private pricing. Retry before saving.'); }
+    finally { if (mounted) setState(() => pricingLoading = false); }
+  }
 
-    final oldDp = oldDpValue is num
-        ? oldDpValue.toDouble()
-        : 0.0;
-
-    final savedRateValue = old['marginRate'];
-
-    final savedRate = savedRateValue is num
-        ? savedRateValue.toDouble()
-        : null;
-
-    if (savedRate != null &&
-        marginOptions.contains(savedRate)) {
-      selectedMarginRate = savedRate;
-
-    } else if (oldMrp > 0 && oldDp > 0) {
-      final estimatedRate =
-          ((oldMrp / oldDp) - 1) * 100;
-
-      selectedMarginRate =
-          nearestAllowedMargin(estimatedRate);
-    }
+  String? validatePriceField(String? value, {bool mandatory = false, bool margin = false}) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return mandatory ? 'Enter selling price.' : null;
+    final number = double.tryParse(text);
+    if (number == null || !number.isFinite || (margin ? number < 0 || number > 100 : number <= 0) || (number * 100 - (number * 100).round()).abs() > 0.000001) return margin ? 'Enter margin 0–100%, up to two decimals.' : 'Enter a positive price with up to two decimals.';
+    return null;
   }
 
   @override
   void dispose() {
     nameController.dispose();
     mrpController.dispose();
+    sellingController.dispose();
+    purchaseController.dispose();
+    manualMarginController.dispose();
     descriptionController.dispose();
     super.dispose();
   }
@@ -1301,7 +1310,7 @@ class _ProductFormDialogState
   }
 
   Future<void> saveProduct() async {
-    if (saving) return;
+    if (saving || pricingLoading || pricingError != null) return;
 
     if (!formKey.currentState!.validate()) return;
 
@@ -1321,39 +1330,19 @@ class _ProductFormDialogState
       final uploadedImageUrl =
           await uploadImageToCloudinary();
 
-      final data = <String, dynamic>{
+      final oldUpdated = widget.oldData?['updatedAt'];
+      await productApi('product-master-save', {
+        'productId': widget.productId,
+        'updatedAt': oldUpdated is Timestamp ? {'seconds': oldUpdated.seconds, 'nanoseconds': oldUpdated.nanoseconds} : null,
         'name': nameController.text.trim(),
         'brandId': selectedBrandId,
-        'brandName': selectedBrandName ?? '',
-        'mrp': double.parse(mrp.toStringAsFixed(2)),
-        'distributorPrice': roundedDp,
-        'wholesalePrice': roundedDp,
-        'marginRate': selectedMarginRate,
-        'margin': roundedMargin,
-        'marginPercent': selectedMarginRate,
-        'description':
-            descriptionController.text.trim(),
+        'mrp': double.tryParse(mrpController.text.trim()),
+        'sellingPrice': double.parse(sellingController.text.trim()),
+        'purchasePrice': double.tryParse(purchaseController.text.trim()),
+        'manualMarginPercent': double.tryParse(manualMarginController.text.trim()),
+        'description': descriptionController.text.trim(),
         'imageUrl': uploadedImageUrl,
-        'updatedAt': FieldValue.serverTimestamp(),
-        'basePrice': FieldValue.delete(),
-      };
-
-      if (widget.productId == null) {
-        data.remove('basePrice');
-
-        data['createdAt'] =
-            FieldValue.serverTimestamp();
-
-        await FirebaseFirestore.instance
-            .collection('products')
-            .add(data);
-
-      } else {
-        await FirebaseFirestore.instance
-            .collection('products')
-            .doc(widget.productId)
-            .update(data);
-      }
+      });
 
       if (!mounted) return;
 
@@ -1555,90 +1544,39 @@ class _ProductFormDialogState
                     labelText: 'MRP',
                     prefixText: 'Rs. ',
                   ),
-                  validator: validateMrp,
+                  validator: (value) => validatePriceField(value),
                 ),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<double>(
-                  value: selectedMarginRate,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Distributor Margin (%)',
-                  ),
-                  items: marginOptions.map((rate) {
-                    return DropdownMenuItem<double>(
-                      value: rate,
-                      child: Text(
-                        '${rate.toStringAsFixed(0)}%',
-                      ),
-                    );
-                  }).toList(),
-                  onChanged: saving
-                      ? null
-                      : (value) {
-                          if (value == null) return;
-
-                          setState(() {
-                            selectedMarginRate = value;
-                          });
-                        },
+                TextFormField(
+                  controller: sellingController,
+                  enabled: !saving && !pricingLoading,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Selling Price (manual)', prefixText: 'Rs. '),
+                  validator: (value) => validatePriceField(value, mandatory: true),
                 ),
                 const SizedBox(height: 12),
-                readOnlyAmountField(
-                  label: 'Dealer Purchasing Price (DP)',
-                  amount: roundedDp,
+                TextFormField(
+                  controller: purchaseController,
+                  enabled: !saving && !pricingLoading,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Purchase Price (Admin only)', prefixText: 'Rs. '),
+                  validator: (value) => validatePriceField(value),
                 ),
                 const SizedBox(height: 12),
-                readOnlyAmountField(
-                  label: 'Distributor Margin Amount',
-                  amount: roundedMargin,
+                TextFormField(
+                  controller: manualMarginController,
+                  enabled: !saving && !pricingLoading,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Selling Margin (manual)', suffixText: '%'),
+                  validator: (value) => validatePriceField(value, margin: true),
                 ),
                 const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: primaryBlue
-                        .withValues(alpha: 0.08),
-                    borderRadius:
-                        BorderRadius.circular(12),
-                    border: Border.all(
-                      color: primaryBlue
-                          .withValues(alpha: 0.25),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment:
-                        CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Automatic Margin Calculation',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Selected Margin: '
-                        '${selectedMarginRate.toStringAsFixed(0)}%',
-                      ),
-                      const Text(
-                        'DP = MRP divided by '
-                        '(1 + Margin Rate divided by 100)',
-                      ),
-                      const Text(
-                        'Margin Amount = MRP minus DP',
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        'Example: MRP Rs. 240 at 16% gives '
-                        'DP Rs. ${(240 / 1.16).toStringAsFixed(2)}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                if (pricingLoading) const LinearProgressIndicator(),
+                if (pricingError != null) ...[
+                  Text(pricingError!, style: const TextStyle(color: Colors.red)),
+                  TextButton(onPressed: loadPrivatePricing, child: const Text('Retry')),
+                ],
+                const Text('Prices are independent. Purchase cost stays private; staff see the fixed selling margin.'),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: descriptionController,
@@ -1669,7 +1607,7 @@ class _ProductFormDialogState
           child: const Text('Cancel'),
         ),
         ElevatedButton(
-          onPressed: saving || uploading
+          onPressed: saving || uploading || pricingLoading || pricingError != null
               ? null
               : saveProduct,
           child: saving || uploading
