@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:video_player/video_player.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'main.dart' as existing;
 import 'stock_screen.dart';
@@ -21,6 +22,37 @@ import 'admin_foreground_alerts.dart';
 const Color adminNavy = Color(0xFF08275D);
 const Color adminGold = Color(0xFFFFD66B);
 const Color adminBackground = Color(0xFFF1F5FC);
+
+
+Future<void> showAgencyAppUpdates(BuildContext context) async {
+  const build = String.fromEnvironment('UA_BUILD_NUMBER', defaultValue: 'Legacy build');
+  final downloadPage = Uri.parse('https://github.com/zafaralimohd8686-glitch/unique-agency-app/actions');
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('App Updates'),
+      content: const Text('Installed build: $build\n\nOpen the official build page and download the latest approved signed Admin APK.\n\nInstall over your existing app once permanent signing is configured. Do not uninstall or clear app data as part of routine updates. Finish any unsaved work first.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close')),
+        ElevatedButton.icon(
+          icon: const Icon(Icons.system_update_alt),
+          label: const Text('Open Download Page'),
+          onPressed: () async {
+            try {
+              if (!await launchUrl(downloadPage, mode: LaunchMode.externalApplication)) {
+                throw Exception('Cannot open browser');
+              }
+            } catch (_) {
+              if (dialogContext.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Unable to open download page. Contact Admin.')));
+              }
+            }
+          },
+        ),
+      ],
+    ),
+  );
+}
 
 // ==================================================
 // PREMIUM ADMIN DASHBOARD
@@ -174,6 +206,11 @@ class AdminDashboard extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+              IconButton(
+                tooltip: 'App Updates',
+                onPressed: () => showAgencyAppUpdates(context),
+                icon: const Icon(Icons.system_update_alt, color: adminGold),
               ),
               IconButton(
                 tooltip: 'Logout',
