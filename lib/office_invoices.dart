@@ -105,7 +105,7 @@ class _Line{
  _Line(this.id,this.name,this.brand,this.qty,this.rate);
  int? get q=>int.tryParse(qty);double? get p=>double.tryParse(rate);
  bool get valid=>id.isNotEmpty&&(q??0)>0&&p!=null&&p!.isFinite&&p!>0&&((p!*100)-(p!*100).round()).abs()<0.000001;
- double get total=>valid?q!*p!:0;
+ double get total=>valid?p!*q!:0;
  OfficeData get api=>{'productId':id,'quantity':q,'unitPrice':p};
 }
 class OfficeInvoiceEditor extends StatefulWidget{
@@ -115,7 +115,7 @@ class OfficeInvoiceEditor extends StatefulWidget{
 }
 class _OfficeInvoiceEditorState extends State<OfficeInvoiceEditor>{
  final lines=<_Line>[];final supplier=TextEditingController(),reference=TextEditingController(),reason=TextEditingController();
- List<OfficeData> products=[];final costs=<String,double>{};String role='',date=_today(),term='',error='';bool loading=true,saving=false,physical=false,complete=true;
+ List<OfficeData> products=[];final costs=<String,double>{},margins=<String,double>{};String role='',date=_today(),term='',error='';bool loading=true,saving=false,physical=false,complete=true;
  bool get edit=>widget.record!=null;bool get finalized=>edit&&(widget.purchase?widget.record!['status']=='Finalized':officeFinalSale(widget.record!));
  String name(OfficeData p)=>_s(p['name']??p['productName']??p['id']);
  double selling(OfficeData p)=>_n(p['sellingPrice']??p['wholesalePrice']??p['wholesale_price']??p['price']??p['mrp']);
@@ -126,6 +126,7 @@ class _OfficeInvoiceEditorState extends State<OfficeInvoiceEditor>{
  final db=FirebaseFirestore.instance;QueryDocumentSnapshot<OfficeData>? last;final out=<OfficeData>[];
  for(int i=0;i<10;i++){Query<OfficeData> q=db.collection('products').orderBy(FieldPath.documentId).limit(300);if(last!=null)q=q.startAfterDocument(last);final d=await q.get(const GetOptions(source:Source.server));out.addAll(d.docs.map((x)=>{...x.data(),'id':x.id}));if(d.docs.length<300)break;if(i==9)complete=false;last=d.docs.last;}
  if(widget.purchase&&current=='admin'){dynamic cursor;for(int i=0;i<30;i++){final d=await officeApi('private-product-prices',{'cursor':cursor});for(final x in _list(d['records'])){costs[_s(x['id'])]=_n(x['purchasePrice']);}cursor=d['next'];if(cursor==null)break;}}
+ if(current=='admin'||current=='receptionist'||current=='salesman'||current=='delivery_boy'){dynamic cursor;for(int i=0;i<30;i++){final d=await officeApi('staff-selling-margins',{'cursor':cursor});for(final x in _list(d['records'])){if(x['sellingMarginPercent']!=null)margins[_s(x['id'])]=_n(x['sellingMarginPercent']);}cursor=d['next'];if(cursor==null)break;}}
  if(mounted)setState((){role=current;products=out;loading=false;});}catch(e){if(mounted)setState((){error=e.toString();loading=false;});}}
  List<OfficeData> get matches{final words=term.trim().toLowerCase().split(RegExp(r'\s+')).where((w)=>w.isNotEmpty);if(words.isEmpty)return [];return products.where((p)=>words.every((w)=>[name(p),p['brandName'],p['productCode'],p['sku'],p['barcode']].map(_s).join(' ').toLowerCase().contains(w))).take(25).toList();}
  void add(OfficeData p){final id=_s(p['id']);if(lines.any((l)=>l.id==id)||lines.length>=100){_notice(context,'Already selected or 100 product limit. Change quantity below.');return;}final value=widget.purchase?(role=='admin'?costs[id]??0:0):selling(p);setState(()=>lines.add(_Line(id,name(p),_s(p['brandName']),'1',value>0?value.toStringAsFixed(2):'')));}
@@ -134,12 +135,12 @@ class _OfficeInvoiceEditorState extends State<OfficeInvoiceEditor>{
  if(lines.isEmpty||lines.any((l)=>!l.valid)||lines.map((l)=>l.id).toSet().length!=lines.length){_notice(context,'Enter valid products, positive quantity and rates (two decimals).');return;}
  if(!master&&widget.purchase&&!edit&&(supplier.text.trim().isEmpty||reference.text.trim().isEmpty)){_notice(context,'Enter supplier and invoice number.');return;}
  if(!master&&edit&&!widget.draft&&(reason.text.trim().isEmpty||finalized&&!physical)){_notice(context,'Reason and actual stock confirmation required.');return;}
- if(master&&!await _ask(context,'Save master purchase rates?','Only permanent rates will change. Invoice remains unsaved and stock is unchanged.'))return;
+ if(master&&!await _ask(context,widget.purchase?'Save master purchase rates?':'Save master selling rates?','Only permanent rates will change. Invoice remains unsaved and stock is unchanged.'))return;
  if(!master&&finalized&&!await _ask(context,'Save correction?','Stock difference will be reconciled. Original invoice remains in audit.'))return;
  if(!mounted)return;setState(()=>saving=true);
  try{
  final items=lines.map((l)=>l.api).toList();
- if(master){await officeApi('product-master-rates',{'type':'purchase','items':lines.map((l)=>{'productId':l.id,'price':l.p}).toList()});if(mounted)_notice(context,'Master rates saved. Invoice remains unsaved.');}
+ if(master){await officeApi('product-master-rates',{'type':widget.purchase?'purchase':'selling','items':lines.map((l)=>{'productId':l.id,'price':l.p}).toList()});if(mounted)_notice(context,'Master rates saved. Invoice remains unsaved.');}
  else if(widget.purchase){await officeApi('purchase-action',{'action':edit?'edit':'create',if(edit)'id':widget.record!['id'],if(edit)'updatedAt':officeVersion(widget.record!['updatedAt']),if(!edit)'supplier':supplier.text.trim(),if(!edit)'reference':reference.text.trim(),if(!edit)'billDate':date,'items':items,'reason':reason.text.trim(),'physicalConfirmed':physical});}
  else if(widget.draft){
  final db=FirebaseFirestore.instance,u=FirebaseAuth.instance.currentUser;if(u==null)throw Exception('Login again.');
@@ -168,13 +169,13 @@ class _OfficeInvoiceEditorState extends State<OfficeInvoiceEditor>{
  if(widget.purchase)...[TextField(controller:supplier,enabled:!edit&&!saving,maxLength:150,decoration:const InputDecoration(labelText:'Supplier / company')),TextField(controller:reference,enabled:!edit&&!saving,maxLength:100,decoration:const InputDecoration(labelText:'Supplier invoice number')),OutlinedButton(onPressed:edit||saving?null:()async{final d=await showDatePicker(context:context,firstDate:DateTime(2000),lastDate:DateTime(2100),initialDate:DateTime.parse(date));if(d!=null&&mounted)setState(()=>date=_day(d));},child:Text('Bill date: '+date))],
  TextField(enabled:!saving,onChanged:(v)=>setState(()=>term=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),labelText:'Search product or brand')),
  Text(products.length.toString()+' products loaded'+(complete?'':' (partial catalogue)')),
- ...matches.map((p)=>ListTile(title:Text(name(p)),subtitle:Text(_s(p['brandName'])+' · MRP '+_money(p['mrp'])+' · Selling '+_money(selling(p))+(widget.purchase&&role=='admin'?' · Purchase '+_money(costs[_s(p['id'])]):'')),trailing:const Icon(Icons.add_circle),onTap:saving?null:()=>add(p))),
+ ...matches.map((p)=>ListTile(title:Text(name(p)),subtitle:Text(_s(p['brandName'])+' · MRP '+_money(p['mrp'])+' · Selling '+_money(selling(p))+(margins.containsKey(_s(p['id']))?' · Selling margin '+margins[_s(p['id'])]!.toStringAsFixed(2)+'%':' · Selling margin not set')+(widget.purchase&&role=='admin'?' · Purchase '+_money(costs[_s(p['id'])]):'')),trailing:const Icon(Icons.add_circle),onTap:saving?null:()=>add(p))),
  ...lines.map((l)=>Card(key:ValueKey(l.id),child:Padding(padding:const EdgeInsets.all(10),child:Column(children:[Row(children:[Expanded(child:Text(l.name)),IconButton(onPressed:saving?null:()=>setState(()=>lines.remove(l)),icon:const Icon(Icons.delete_outline))]),Row(children:[Expanded(child:TextFormField(initialValue:l.qty,enabled:!saving,keyboardType:TextInputType.number,onChanged:(v)=>setState(()=>l.qty=v),decoration:const InputDecoration(labelText:'Qty'))),const SizedBox(width:10),Expanded(child:TextFormField(initialValue:l.rate,enabled:!saving&&(!widget.draft||['admin','receptionist'].contains(role)),keyboardType:const TextInputType.numberWithOptions(decimal:true),onChanged:(v)=>setState(()=>l.rate=v),decoration:InputDecoration(labelText:widget.purchase?'Supplier rate ₹':'Selling rate ₹')))]),Text('Line: '+_money(l.total))])))),
  Text('Total: '+_money(lines.fold<double>(0,(s,l)=>s+l.total)),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:20)),
  if(edit&&!widget.draft)TextField(controller:reason,enabled:!saving,maxLength:300,decoration:const InputDecoration(labelText:'Reason (required)')),
  if(finalized)CheckboxListTile(value:physical,onChanged:saving?null:(v)=>setState(()=>physical=v??false),title:const Text('I confirm actual goods received, dispatched or returned match this adjustment.')),
  if(finalized)const Text('Original invoice retained in audit. Internal correction, not replacement tax invoice.'),
- if(widget.purchase&&role=='admin')OutlinedButton(onPressed:saving?null:()=>save(master:true),child:const Text('Save Purchase Rates to Product Master')),
+ if(role=='admin')OutlinedButton(onPressed:saving?null:()=>save(master:true),child:Text(widget.purchase?'Save Purchase Rates to Product Master':'Save Selling Rates to Product Master')),
  FilledButton(onPressed:saving?null:()=>save(),child:Text(saving?'Saving…':widget.purchase&&!edit?'Save Pending Purchase':'Save Changes')),
  ])));
 }
