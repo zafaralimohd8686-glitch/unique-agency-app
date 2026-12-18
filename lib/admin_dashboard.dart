@@ -17,6 +17,7 @@ import 'payment_management_screen.dart';
 import 'advertisement_management_screen.dart';
 import 'staff_gps_tracking_screen.dart';
 import 'reports_screen.dart';
+import 'office_invoices.dart';
 import 'admin_foreground_alerts.dart';
 
 const Color adminNavy = Color(0xFF08275D);
@@ -341,12 +342,14 @@ class AdminDashboard extends StatelessWidget {
 
                       action(
                         context,
-                        'Orders',
+                        'Sales Invoices',
                         Icons.shopping_cart_rounded,
                         const Color(0xFFE65C75),
                         const OrderManagementScreen(),
                       ),
 
+                      action(context,'Purchase Invoices',Icons.inventory_2_rounded,const Color(0xFF008B91),const PurchaseInvoicesScreen()),
+                      action(context,'Invoice Audit',Icons.history_rounded,const Color(0xFF8755C5),const InvoiceAuditScreen()),
                       action(
                         context,
                         'Payments',
