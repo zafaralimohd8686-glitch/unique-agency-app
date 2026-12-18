@@ -15,6 +15,7 @@ import 'order_management_screen.dart';
 import 'staff_management_screen.dart';
 import 'payment_management_screen.dart';
 import 'advertisement_management_screen.dart';
+import 'whatsapp_management_screen.dart';
 import 'staff_gps_tracking_screen.dart';
 import 'reports_screen.dart';
 import 'office_invoices.dart';
@@ -413,6 +414,8 @@ class AdminDashboard extends StatelessWidget {
                         const Color(0xFF4279B9),
                         const existing.AttendanceManagementScreen(),
                       ),
+
+                      action(context, 'WhatsApp Management', Icons.chat_rounded, const Color(0xFF128C7E), const WhatsAppManagementScreen()),
 
                       // STAFF GPS TRACKING
 
