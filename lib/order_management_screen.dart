@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'invoice_screen.dart';
+import 'office_invoices.dart';
 
 final FirebaseFirestore db = FirebaseFirestore.instance;
 
@@ -106,8 +107,13 @@ Future<bool> ask(
 // ORDER MANAGEMENT
 // ==================================================
 
-class OrderManagementScreen extends StatelessWidget {
+class OrderManagementScreen extends StatefulWidget {
   const OrderManagementScreen({super.key});
+  @override State<OrderManagementScreen> createState()=>_OrderManagementScreenState();
+}
+class _OrderManagementScreenState extends State<OrderManagementScreen>{
+  String search='',filter='All';
+  late final Future<String> roleFuture=currentRole();
 
   Future<void> confirmOrder(String orderId) async {
     final role = await currentRole();
@@ -338,7 +344,7 @@ class OrderManagementScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<String>(
-      future: currentRole(),
+      future: roleFuture,
       builder: (context, roleSnapshot) {
         if (roleSnapshot.hasError) {
           return Scaffold(
@@ -409,19 +415,14 @@ class OrderManagementScreen extends StatelessWidget {
                 ),
               );
 
-              if (docs.isEmpty) {
-                return const Center(
-                  child: Text('No Orders Found'),
-                );
-              }
-
-              return ListView.builder(
+              final visible=docs.where((doc){final d=doc.data();final s=textValue(d['status']);final finalBill=d['finalBillGenerated']==true&&s!='Cancelled';final ok=filter=='All'||filter=='Finalized'&&finalBill||filter=='Awaiting final bill'&&s=='Confirmed'&&!finalBill||filter=='Pending'&&s=='Pending'||filter=='Cancelled'&&s=='Cancelled';return ok&&[d['shopName'],d['retailerName'],d['retailerMobile'],d['invoiceNumber'],d['orderNumber']].map((x)=>textValue(x)).join(' ').toLowerCase().contains(search.toLowerCase().trim());}).toList();
+              return Column(children:[Padding(padding:const EdgeInsets.all(12),child:Column(children:[TextField(onChanged:(v)=>setState(()=>search=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),labelText:'Search retailer, order or invoice')),DropdownButton<String>(isExpanded:true,value:filter,items:['All','Finalized','Awaiting final bill','Pending','Cancelled'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>filter=v??'All'))])),Expanded(child:visible.isEmpty?const Center(child:Text('No matching orders')):ListView.builder(
                 padding: const EdgeInsets.fromLTRB(
                   12, 12, 12, 90,
                 ),
-                itemCount: docs.length,
+                itemCount: visible.length,
                 itemBuilder: (context, index) {
-                  final doc = docs[index];
+                  final doc = visible[index];
                   final data = doc.data();
 
                   final status =
@@ -442,7 +443,7 @@ class OrderManagementScreen extends StatelessWidget {
                   final pickedUp =
                       deliveryStatus == 'Picked Up';
 
-                  final editable = canEditOrder(data);
+                  final editable = canEditOrder(data) && (admin || status=='Pending') && !pickedUp;
 
                   final items = data['items'] is List
                       ? data['items'] as List
@@ -593,14 +594,7 @@ class OrderManagementScreen extends StatelessWidget {
 
                                 OutlinedButton.icon(
                                   onPressed: () {
-                                    showDialog(
-                                      context: context,
-                                      builder: (_) =>
-                                          EditOrderDialog(
-                                        orderId: doc.id,
-                                        orderData: data,
-                                      ),
-                                    );
+                                    Navigator.push(context,MaterialPageRoute(builder:(_)=>OfficeInvoiceEditor(purchase:false,draft:true,orderId:doc.id,record:data)));
                                   },
                                   icon: const Icon(Icons.edit),
                                   label: const Text('Edit'),
@@ -612,6 +606,7 @@ class OrderManagementScreen extends StatelessWidget {
                                     foregroundColor: Colors.red,
                                   ),
                                   onPressed: () async {
+                                    if(admin){await cancelOfficeSale(context,doc.id,data);return;}
                                     if (!await ask(
                                       context,
                                       'Cancel Order',
@@ -683,6 +678,11 @@ class OrderManagementScreen extends StatelessWidget {
                             data['balanceDue'],
                           ),
 
+                          if(admin && officeFinalSale(data))
+                            Wrap(spacing:8,children:[OutlinedButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>OfficeInvoiceEditor(purchase:false,record:data,orderId:doc.id))),icon:const Icon(Icons.edit),label:const Text('Edit Final Invoice')),OutlinedButton.icon(onPressed:()=>cancelOfficeSale(context,doc.id,data),icon:const Icon(Icons.delete_outline),label:const Text('Delete / Cancel'))]),
+                          if(admin && data['autoBillState']=='Scheduled' && !billed)
+                            OutlinedButton.icon(onPressed:()async{if(!await ask(context,'Hold automatic bill','Stop the scheduled final bill?'))return;await perform(context,()async{await officeApi('hold-auto',{'orderId':doc.id,'version':officeVersion(data['autoBillVersion'])});message(context,'Automatic bill held');});},icon:const Icon(Icons.pause_circle),label:const Text('Hold Auto Final Bill')),
+                          if(!admin && status=='Confirmed' && !billed)const Text('Edit confirmed orders on the authorized office computer.'),
                           // FINAL BILL - ADMIN ONLY
 
                           if (admin &&
@@ -872,7 +872,7 @@ class OrderManagementScreen extends StatelessWidget {
                     ),
                   );
                 },
-              );
+              ))]);
             },
           ),
         );
@@ -917,14 +917,15 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
 
   final products = <String, Map<String, dynamic>>{};
   final quantities = <String, int>{};
+  String productSearch='';
 
   bool saving = false;
 
   double price(Map<String, dynamic> p) {
     return toAmount(
-      p['wholesalePrice'] ??
+      p['sellingPrice'] ??
+          p['wholesalePrice'] ??
           p['wholesale_price'] ??
-          p['sellingPrice'] ??
           p['price'] ??
           p['mrp'],
     );
@@ -1148,7 +1149,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
 
                         const SizedBox(height: 16),
 
-                        ...products.entries.map((e) {
+                        TextField(onChanged:(v)=>setState(()=>productSearch=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),labelText:'Search product or brand')),
+                        ...products.entries.where((e)=>[productName(e.value),e.value['brandName'],e.value['brand'],e.value['sku']].map((v)=>textValue(v)).join(' ').toLowerCase().contains(productSearch.toLowerCase().trim())).map((e) {
                           final qty = quantities[e.key] ?? 0;
 
                           return Card(
