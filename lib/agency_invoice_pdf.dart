@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw';
+import 'package:pdf/widgets.dart' as pw;
 
 const _navy = PdfColor(0.06, 0.18, 0.35);
 const _gold = PdfColor(0.93, 0.68, 0.22);
@@ -134,7 +134,7 @@ Future<Uint8List> makeAgencyInvoicePdf({
       pw.TableHelper.fromTextArray(
         headers: ['#', 'Product', 'Brand', 'Qty', 'Rate', 'Amount'],
         data: rows,
-        headerStyle: pw.TextStyle(color: PdfColors.white, fontSize: 10, fontWeight: pw.FontWeight.bold),
+        headerStyle: const pw.TextStyle(color: PdfColors.white, fontSize: 10, fontWeight: pw.FontWeight.bold),
         headerDecoration: const pw.BoxDecoration(color: _navy),
         cellStyle: const pw.TextStyle(fontSize: 9),
         cellPadding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 7),
