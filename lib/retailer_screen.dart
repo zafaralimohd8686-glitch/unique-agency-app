@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -241,6 +244,11 @@ class _RetailerScreenState
   String locationFilter = 'All';
 
   String? adminUid;
+  Timer? registrationTimer;
+  bool importingRegistrations = false;
+  String registrationMessage = 'Checking new Retailer App registrations…';
+  String registrationCursor = '';
+  final Map<String, Map<String, dynamic>> registrationReviews = {};
 
   Stream<DocumentSnapshot<Map<String, dynamic>>>?
       adminStream;
@@ -264,10 +272,79 @@ class _RetailerScreenState
     retailerStream = retailerDb
         .collection('retailers')
         .snapshots(includeMetadataChanges: true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) syncRegistrations();
+    });
+    registrationTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        syncRegistrations();
+      }
+    });
+  }
+
+  Future<void> syncRegistrations() async {
+    if (!mounted || importingRegistrations || adminUid == null) return;
+    setState(() {
+      importingRegistrations = true;
+      registrationMessage = 'Checking Retailer App registrations…';
+    });
+    var imported = 0;
+    var invalid = 0;
+    final reviews = registrationCursor.isEmpty
+        ? <String, Map<String, dynamic>>{}
+        : Map<String, Map<String, dynamic>>.from(registrationReviews);
+    try {
+      final uid = await verifyRetailerAdmin();
+      final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      if (uid != adminUid || token == null || FirebaseAuth.instance.currentUser?.uid != uid) {
+        throw Exception('Admin access required');
+      }
+      for (var page = 0; page < 20; page++) {
+        if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
+        final response = await http.post(
+          Uri.parse('https://unique-agency-retailer-bridge.zafaralimohd8686.workers.dev/api/shops/import'),
+          headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+          body: jsonEncode({'cursor': registrationCursor}),
+        ).timeout(const Duration(seconds: 35));
+        if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
+        if (response.statusCode != 200) throw Exception('Registration sync unavailable');
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        imported += (data['imported'] as num).toInt();
+        invalid += (data['invalid'] as num).toInt();
+        for (final entry in data['review'] as List) {
+          final profile = Map<String, dynamic>.from(entry as Map);
+          reviews[profile['uid'].toString()] = profile;
+        }
+        registrationCursor = data['cursor'] as String;
+        if (registrationCursor.isEmpty) break;
+      }
+      if (!mounted) return;
+      setState(() {
+        registrationReviews
+          ..clear()
+          ..addAll(reviews);
+        registrationMessage = registrationCursor.isNotEmpty
+            ? 'More registrations will be checked automatically.'
+            : imported > 0
+                ? '$imported new shop(s) added automatically.'
+                : 'Retailer App registrations checked.';
+        if (invalid > 0) registrationMessage += ' $invalid invalid registration(s) skipped.';
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          registrationCursor = '';
+          registrationMessage = 'Registration sync unavailable. Automatic retry scheduled.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => importingRegistrations = false);
+    }
   }
 
   @override
   void dispose() {
+    registrationTimer?.cancel();
     searchController.dispose();
     super.dispose();
   }
@@ -511,6 +588,15 @@ class _RetailerScreenState
             const Divider(),
 
             Text('Mobile: $mobile'),
+            if (data['source'] == 'retailer_app') ...[
+              const Text('Retailer App registration · Mobile unverified', style: TextStyle(color: Colors.deepOrange)),
+              if (retailerValue(data['alternateMobile']).isNotEmpty)
+                Text('Alternate mobile: ${data['alternateMobile']}'),
+              if (retailerValue(data['email']).isNotEmpty)
+                Text('Email (unverified): ${data['email']}'),
+              if (data['locationSource'] == 'retailer_self_reported' && hasLocation)
+                const Text('GPS supplied by retailer; not independently verified.'),
+            ],
 
             const SizedBox(height: 5),
 
@@ -846,6 +932,37 @@ class _RetailerScreenState
             ),
 
             const SizedBox(height: 15),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: Text(registrationMessage)),
+                        if (importingRegistrations)
+                          const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                        else
+                          IconButton(onPressed: syncRegistrations, tooltip: 'Check new registrations', icon: const Icon(Icons.refresh)),
+                      ],
+                    ),
+                    for (final profile in registrationReviews.values)
+                      ListTile(
+                        leading: const Icon(Icons.warning_amber, color: Colors.orange),
+                        title: Text(retailerValue(profile['shopName'])),
+                        subtitle: Text(
+                          '${profile['ownerName']} · ${profile['mobile']}\n'
+                          '${profile['address']}\n'
+                          'Existing shop or identity conflict. Verify owner before linking old bills.',
+                        ),
+                        isThreeLine: true,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
 
             TextField(
               controller: searchController,
