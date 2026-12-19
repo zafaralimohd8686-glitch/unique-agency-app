@@ -16,9 +16,12 @@ Both `backup/pre-integrated-release-2026-12-20` (original main) and `backup/pre-
 ## Production blockers — DO NOT distribute as final
 - Live desktop endpoint /api/staff/version responded {"error":"Unknown endpoint."} during this audit. Staff's mandatory version gate fails closed, so installing this candidate could block login. Deploy and verify compatible Worker and minimum-build policy BEFORE rollout.
 - Mobile Receptionist billing uses opt-in authenticated Worker transaction; enable only after testing with isolated Firestore.
-- The exact currently deployed production rules are not in GitHub; candidate preparation script is not a complete ruleset. Export current rules and review an isolated emulator, especially legacy flags and pending bills. Do not deploy retailer staging rules into production.
-- Live cross-role workflow, concurrent final billing, admin payment approval, retailer synchronization, FCM delivery, GPS/selfie retention and A4 printer output have not been verified end to end. No quota upgrade requested or made.
+- The exact live production rules were successfully exported read-only into the PRIVATE Staff repository audit/firebase-rules-20261220 branch and verified against SHA-256 98703261e236277f37628bf99f33906bc5df2257877ed9adc2a2c581a04cb350. The guarded candidate also routes updates to one strict validator to avoid the emulator expression-limit failure seen on run 50536867214. Isolated Firestore Emulator run 50537034595 passed 5/5 synthetic tests: confirmation, confirmed edit roles, assignment and stock role, admin-only approval, final-billing repeat protection. Candidate is not deployed; reconcile missing/inconsistent final bill flags and pending automatic bills first. Do not deploy retailer staging rules into production.
+- Live cross-role workflow, concurrent transactions on real infrastructure, retailer synchronization, FCM delivery, GPS/selfie retention and A4 printer output have not been verified end to end. Emulator verifies an isolated repeat transaction and payment approval; mock worker tests cover duplicate billing and stale data. No quota upgrade requested or made.
 - Retailer release signing and a true Windows native installer remain unverified/not implemented; launcher is only a browser shortcut.
 - Do not raise mandatory minimum build until the backend is live, signed updates are available, and device login is verified.
 
 This is a tested release candidate, not production certification.
+
+## Live dashboard checks
+Firebase Spark (no-cost) confirmed in console. Cloudflare dashboards showed existing Desktop, Retailer bridge and Notification Worker deployments linked to their GitHub repositories, and usage 2,601 of 100,000 requests for the displayed UTC day. No plan, setting or deployed code changed.
