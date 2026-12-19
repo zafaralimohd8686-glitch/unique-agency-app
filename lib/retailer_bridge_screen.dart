@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:http/http.dart' as http;
 
 // Dedicated service, separate from billing and staff notification services.
@@ -98,6 +99,75 @@ class _RetailerBridgeScreenState extends State<RetailerBridgeScreen> {
     }
   }
 
+  Future<void> shopAction({required bool linking}) async {
+    if (busy) return;
+    setState(() => busy = true);
+    List<QueryDocumentSnapshot<Map<String,dynamic>>> shops;
+    try {
+      final records = await FirebaseFirestore.instance.collection('retailers')
+          .get(const GetOptions(source: Source.server)).timeout(const Duration(seconds: 20));
+      shops = records.docs;
+      shops.sort((a,b) => (a.data()['shopName']??'').toString().compareTo((b.data()['shopName']??'').toString()));
+    } catch (_) {
+      if (mounted) {
+        setState(() => busy = false);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not verify existing shops.')));
+      }
+      return;
+    }
+    if (!mounted) return;
+    String? selected;
+    String code = '';
+    String search = '';
+    bool verified = false;
+    final selection = await showDialog<Map<String,dynamic>>(context:context,builder:(ctx)=>StatefulBuilder(
+      builder:(ctx,update)=>AlertDialog(
+        title: Text(linking?'Verify and link existing shop':'Synchronize shop orders'),
+        content: SizedBox(width:400,child:Column(mainAxisSize:MainAxisSize.min,children:[
+          if(linking)const Text('Verify the owner in person and use the code from their Retailer App. Do not link using a mobile number alone.'),
+          TextField(decoration:const InputDecoration(labelText:'Search shop'),onChanged:(v)=>update(()=>search=v.trim().toLowerCase())),
+          SizedBox(height:180,width:double.infinity,child:ListView(children:shops.where((doc){
+            final data=doc.data();
+            return '${data['shopName']} ${data['name']} ${data['mobile']}'.toLowerCase().contains(search);
+          }).take(60).map((doc)=>ListTile(
+            selected: selected==doc.id,
+            title:Text((doc.data()['shopName']??doc.data()['name']??doc.id).toString()),
+            subtitle:Text((doc.data()['mobile']??'').toString()),
+            trailing:selected==doc.id?const Icon(Icons.check_circle):null,
+            onTap:()=>update(()=>selected=doc.id),
+          )).toList())),
+          if(linking)...[
+            TextField(decoration:const InputDecoration(labelText:'Retailer Link Code'),onChanged:(v)=>update(()=>code=v.trim())),
+            CheckboxListTile(value:verified,onChanged:(v)=>update(()=>verified=v==true),
+              title:const Text('I verified this shop owner in person.')),
+          ],
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('CANCEL')),
+          FilledButton(onPressed:selected==null||(linking&&(!verified||code.isEmpty))?null:()=>Navigator.pop(ctx,{
+            'shopId':selected,if(linking)'code':code,if(linking)'verifiedInPerson':verified,
+          }),child:Text(linking?'VERIFY AND LINK':'SYNC ORDERS')),
+        ],
+      ),
+    ));
+    if (!mounted) return;
+    if (selection == null) {
+      setState(() => busy = false);
+      return;
+    }
+    try {
+      if(linking) {
+        await request('shop/link',body:selection);
+      }
+      final result = await request('orders/sync',body:{'shopId':selection['shopId']});
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Synchronized ${result['synced']} recent orders.')));
+    } catch (_) {
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not complete the operation. If linking succeeded, use Sync Shop Orders to retry.')));
+    } finally {
+      if(mounted)setState(()=>busy=false);
+    }
+  }
+
   String date(dynamic value) {
     final time=DateTime.tryParse(value?.toString()??'')?.toLocal();
     if(time==null)return 'Not recorded';
@@ -120,6 +190,12 @@ class _RetailerBridgeScreenState extends State<RetailerBridgeScreen> {
             FilledButton.icon(onPressed: publish, icon: const Icon(Icons.campaign), label: const Text('SYNC LIVE ADVERTISEMENT TO RETAILERS')),
             const Text('Publishes the currently active text or photo announcement.'),
             const SizedBox(height: 16),
+          ],
+          if(role=='admin') FilledButton.icon(onPressed:()=>shopAction(linking:true),icon:const Icon(Icons.link),label:const Text('LINK EXISTING SHOP')),
+          if(['admin','receptionist'].contains(role)) ...[
+            OutlinedButton.icon(onPressed:()=>shopAction(linking:false),icon:const Icon(Icons.sync),label:const Text('SYNC SHOP ORDERS')),
+            const Text('Synchronizes the latest 100 orders for the verified shop.'),
+            const SizedBox(height:16),
           ],
           if (complaints.isEmpty) const Text('No complaints submitted yet.'),
           ...complaints.map((d) => Card(child: Padding(padding: const EdgeInsets.all(14),child: Column(crossAxisAlignment: CrossAxisAlignment.start,children:[
