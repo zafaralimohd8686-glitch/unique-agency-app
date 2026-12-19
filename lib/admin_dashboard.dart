@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'retailer_bridge_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:video_player/video_player.dart';
@@ -339,6 +340,14 @@ class AdminDashboard extends StatelessWidget {
                         Icons.people_alt_rounded,
                         const Color(0xFF8963E8),
                         RetailerScreen(),
+                      ),
+
+                      action(
+                        context,
+                        'Retailer Complaints',
+                        Icons.support_agent_rounded,
+                        const Color(0xFFE27918),
+                        const RetailerBridgeScreen(),
                       ),
 
                       action(
