@@ -16,3 +16,12 @@
 
 ## Tests
 Worker mock tests cover role, pairing, stale data, stock shortage, duplicate finalization, native edit and version policy. WhatsApp setup/admin tests pass. Retailer bridge test requires Cloudflare Worker runtime; a plain Node runner cannot import cloudflare:workers. Full Flutter builds and end-to-end production test not verified locally.
+
+## Live rules inspection (read-only)
+Firebase Console was accessible and showed Spark (no-cost) and production collections:
+orders, stock, stock_history, counters, payments, attendance, users, retailers, GPS,
+notifications. The current deployed rules restrict payment review to Admin and
+client stock/counter writes to Admin. However validOrderEdit and validCancellation
+permit canAccessOrder for confirmed orders, including broad Salesman access.
+See production-rules-hardening.md for the narrowly scoped proposed changes.
+Do not publish until a backup and emulator review of legacy confirmed/final bills.
