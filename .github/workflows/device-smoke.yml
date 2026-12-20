@@ -1,0 +1,94 @@
+name: Published APK Android device smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'integration/device-smoke-2026-12-20'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  device-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      EXPECTED_PACKAGE: 'com.uniqueagency.app'
+      EXPECTED_LOGIN: 'FMCG Distribution Admin'
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unique-agency-apk
+          run-id: 50531416144
+          github-token: ${{ github.token }}
+          path: apk
+      - name: Verify exact APK package and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          APK=$(find apk -name '*.apk' -type f)
+          test "$(printf '%s\n' "$APK" | wc -l)" -eq 1
+          test -f "$APK"
+          TOOL_DIR=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1 | xargs dirname)
+          "$TOOL_DIR/apksigner" verify --verbose --print-certs "$APK" | tee evidence/apk-signature.txt
+          "$TOOL_DIR/aapt" dump badging "$APK" > evidence/apk-badging.txt
+          grep -F "package: name='$EXPECTED_PACKAGE'" evidence/apk-badging.txt
+          sha256sum "$APK" | tee evidence/apk-sha256.txt
+          cp "$APK" device-under-test.apk
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare device test
+        shell: bash
+        run: |
+          cat > device-smoke.sh <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          adb devices -l | tee evidence/device.txt
+          adb shell getprop ro.build.version.release | tee -a evidence/device.txt
+          adb install device-under-test.apk | tee evidence/install.txt
+          adb shell pm path "$EXPECTED_PACKAGE" | tee -a evidence/install.txt
+          ACTIVITY=$(adb shell cmd package resolve-activity --brief "$EXPECTED_PACKAGE" | tr -d '\r' | tail -1)
+          test "${ACTIVITY%%/*}" = "$EXPECTED_PACKAGE"
+          adb logcat -c
+          for n in 1 2; do
+            adb shell am force-stop "$EXPECTED_PACKAGE"
+            adb shell am start -W -n "$ACTIVITY" | tee "evidence/launch-$n.txt"
+            grep -F 'Status: ok' "evidence/launch-$n.txt"
+            found=0
+            for attempt in $(seq 1 15); do
+              sleep 2
+              adb shell uiautomator dump /sdcard/ua-smoke.xml >/dev/null || continue
+              adb pull /sdcard/ua-smoke.xml "evidence/screen-$n.xml" >/dev/null || continue
+              if grep -Fq "$EXPECTED_LOGIN" "evidence/screen-$n.xml"; then found=1; break; fi
+            done
+            adb exec-out screencap -p > "evidence/screen-$n.png"
+            adb shell pidof "$EXPECTED_PACKAGE"
+            adb shell dumpsys activity activities > "evidence/activities-$n.txt"
+            adb logcat -d -s AndroidRuntime:E > "evidence/runtime-$n.txt"
+            if grep -F "Process: $EXPECTED_PACKAGE," "evidence/runtime-$n.txt"; then exit 1; fi
+            test "$found" -eq 1
+            if grep -E 'Account service unavailable|Account service not connected|DESIGN PREVIEW' "evidence/screen-$n.xml"; then exit 1; fi
+          done
+          echo 'PASS: signed published APK installed; two cold starts reached the expected login UI; no app AndroidRuntime fatal crash. No account login or production writes attempted.' | tee evidence/result.txt
+          SH
+          chmod +x device-smoke.sh
+      - name: Install and launch on Android 13 virtual device
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash device-smoke.sh
+      - name: Preserve test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-device-smoke-evidence
+          path: evidence/
+          if-no-files-found: warn
