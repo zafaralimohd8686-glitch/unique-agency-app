@@ -1,0 +1,42 @@
+name: APK direct download for staff testing
+on:
+  push:
+    branches: ['delivery/apk-2026-12-20']
+    paths: ['.github/workflows/direct-apk-delivery.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unique-agency-apk
+          run-id: 50531416144
+          github-token: ${{ github.token }}
+          path: package
+      - name: Verify exact original APK, without rebuilding or renaming a debug build as final
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p verified
+          python3 - <<'PY'
+          import pathlib, hashlib, shutil
+          wanted = '469babad7702c183795d8590d9a7be0809fbbcf61c2048bd6901c6368d35c4b3'
+          files = [p for p in pathlib.Path('package').rglob('*.apk') if hashlib.sha256(p.read_bytes()).hexdigest() == wanted]
+          if len(files) != 1:
+              raise SystemExit(f'Expected one matching original APK, found {len(files)}')
+          shutil.copyfile(files[0], 'verified/Unique-Agency-Admin.apk')
+          PY
+          echo '469babad7702c183795d8590d9a7be0809fbbcf61c2048bd6901c6368d35c4b3  verified/Unique-Agency-Admin.apk' | sha256sum -c
+      - name: Publish direct APK link as pre-release in this repository only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=staff-testing-2026-12-20
+          gh release create "$tag" "verified/Unique-Agency-Admin.apk" --repo "$GITHUB_REPOSITORY" --target '2a1fbf764e876607447520703e0f155c01717e7a' --prerelease --title 'Unique Agency Admin - staff testing, 20 Dec 2026' --notes 'Exact previously verified APK for controlled staff testing. Not a fully device-tested final release. No new build or production data change.'
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isPrerelease,url,assets
