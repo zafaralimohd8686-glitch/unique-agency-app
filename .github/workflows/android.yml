@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - release-candidate-20261220
 
 permissions:
   contents: read
