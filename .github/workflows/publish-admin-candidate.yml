@@ -1,0 +1,43 @@
+name: Publish exact verified Admin candidate APK
+
+on:
+  push:
+    branches:
+      - 'release/admin-candidate-download-20261223'
+    paths:
+      - '.github/workflows/publish-admin-candidate.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.ref_name == 'release/admin-candidate-download-20261223'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download signed APK from successful build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 51253553341 --repo "$GITHUB_REPOSITORY" --name unique-agency-apk --dir "$RUNNER_TEMP/admin-release"
+          cd "$RUNNER_TEMP/admin-release"
+          test -f app-release.apk
+          test "$(wc -c < app-release.apk | tr -d ' ')" = 65551018
+          echo 'b1216fed1890819e027f1a58e1f10a4a5c15440f7ba4b72c237ab3ded7b13be1  app-release.apk' | sha256sum -c -
+          mv app-release.apk Unique-Agency-Admin.apk
+          sha256sum Unique-Agency-Admin.apk > Unique-Agency-Admin.apk.sha256
+      - name: Publish internal prerelease without changing stable version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/admin-release"
+          gh release create admin-retailer-login-20261223-candidate Unique-Agency-Admin.apk Unique-Agency-Admin.apk.sha256 \
+            --repo "$GITHUB_REPOSITORY" \
+            --target 7887e3e41326b72ffa9cff436c343fca09ccea6d \
+            --title "Admin candidate APK - 23 Dec 2026" \
+            --notes "Exact signed APK from successful build 51253553341. Internal candidate: retailer password management requires backend authorization before use." \
+            --prerelease
