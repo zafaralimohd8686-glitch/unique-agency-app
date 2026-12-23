@@ -477,12 +477,14 @@ class BrandScreen extends StatelessWidget {
     BuildContext context, {
     String? brandId,
     String? oldName,
+    String? oldLogoUrl,
   }) async {
     await showDialog(
       context: context,
       builder: (_) => BrandFormDialog(
         brandId: brandId,
         oldName: oldName,
+        oldLogoUrl: oldLogoUrl,
       ),
     );
   }
@@ -574,14 +576,11 @@ class BrandScreen extends StatelessWidget {
 
               return Card(
                 child: ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor:
-                        Color(0xFFEAF1FF),
-                    child: Icon(
-                      Icons.business,
-                      color: primaryBlue,
-                    ),
-                  ),
+                  leading: SizedBox(width: 48, height: 48,
+                    child: (brand.data()['logoUrl'] ?? '').toString().startsWith('https://res.cloudinary.com/uq1xlf3j/')
+                      ? Image.network(brand.data()['logoUrl'].toString(), fit: BoxFit.contain,
+                          errorBuilder: (_, error, stack) => const Icon(Icons.business, color: primaryBlue))
+                      : const Icon(Icons.business, color: primaryBlue)),
                   title: Text(name),
                   trailing: PopupMenuButton<String>(
                     onSelected: (value) {
@@ -590,6 +589,7 @@ class BrandScreen extends StatelessWidget {
                           context,
                           brandId: brand.id,
                           oldName: name,
+                          oldLogoUrl: brand.data()['logoUrl']?.toString(),
                         );
                       } else if (value == 'delete') {
                         deleteBrand(
@@ -630,11 +630,13 @@ class BrandScreen extends StatelessWidget {
 class BrandFormDialog extends StatefulWidget {
   final String? brandId;
   final String? oldName;
+  final String? oldLogoUrl;
 
   const BrandFormDialog({
     super.key,
     this.brandId,
     this.oldName,
+    this.oldLogoUrl,
   });
 
   @override
@@ -650,10 +652,13 @@ class _BrandFormDialogState
   late final TextEditingController nameController;
 
   bool saving = false;
+  XFile? selectedLogo;
+  String logoUrl = '';
 
   @override
   void initState() {
     super.initState();
+    logoUrl = widget.oldLogoUrl ?? '';
 
     nameController = TextEditingController(
       text: widget.oldName ?? '',
@@ -666,14 +671,49 @@ class _BrandFormDialogState
     super.dispose();
   }
 
+  Future<void> pickLogo() async {
+    try {
+      final image = await ImagePicker().pickImage(source: ImageSource.gallery,
+        imageQuality: 90, maxWidth: 800);
+      if (image != null && mounted) {
+        setState(() => selectedLogo = image);
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not select logo.')));
+      }
+    }
+  }
+
+  Future<String> uploadLogo() async {
+    final image = selectedLogo;
+    if (image == null) return logoUrl;
+    final request = http.MultipartRequest('POST', Uri.parse(
+      'https://api.cloudinary.com/v1_1/$cloudinaryCloudName/image/upload'));
+    request.fields['upload_preset'] = cloudinaryUploadPreset;
+    request.files.add(await http.MultipartFile.fromPath('file', image.path));
+    final response = await http.Response.fromStream(
+      await request.send().timeout(const Duration(seconds: 90))).timeout(const Duration(seconds: 90));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Logo upload failed');
+    }
+    final url = jsonDecode(response.body)['secure_url']?.toString() ?? '';
+    if (!url.startsWith('https://res.cloudinary.com/uq1xlf3j/')) {
+      throw Exception('Invalid logo URL');
+    }
+    return url;
+  }
+
   Future<void> saveBrand() async {
     if (!formKey.currentState!.validate()) return;
 
     setState(() => saving = true);
 
     try {
+      final uploadedLogo = await uploadLogo();
       final data = {
         'name': nameController.text.trim(),
+        'logoUrl': uploadedLogo,
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
@@ -716,7 +756,8 @@ class _BrandFormDialogState
       ),
       content: Form(
         key: formKey,
-        child: TextFormField(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextFormField(
           controller: nameController,
           decoration: const InputDecoration(
             labelText: 'Brand Name',
@@ -730,6 +771,15 @@ class _BrandFormDialogState
             return null;
           },
         ),
+        const SizedBox(height: 12),
+        if (selectedLogo != null)
+          Image.file(File(selectedLogo!.path), height: 72, fit: BoxFit.contain)
+        else if (logoUrl.startsWith('https://res.cloudinary.com/uq1xlf3j/'))
+          Image.network(logoUrl, height: 72, fit: BoxFit.contain,
+            errorBuilder: (_, error, stack) => const Icon(Icons.business)),
+        OutlinedButton.icon(onPressed: saving ? null : pickLogo,
+          icon: const Icon(Icons.image_outlined), label: const Text('Choose brand logo')),
+        ]),
       ),
       actions: [
         TextButton(

@@ -282,6 +282,50 @@ class _RetailerScreenState
     });
   }
 
+  Future<void> manageRetailerLogin(String shopId, String shopName, String savedMobile) async {
+    try {
+      final uid = await verifyRetailerAdmin();
+      if (!mounted) return;
+      var mobile = savedMobile.replaceAll(RegExp(r'[\s+()-]'), '');
+      if (mobile.length == 12 && mobile.startsWith('91')) {
+        mobile = mobile.substring(2);
+      }
+      if (!RegExp(r'^[6-9][0-9]{9}$').hasMatch(mobile)) {
+        retailerNotify(context, 'Save a valid shop mobile number first.');
+        return;
+      }
+      final password = await showDialog<String>(context: context,
+        builder: (_) => _RetailerLoginDialog(shop: shopName, mobile: mobile));
+      if (password == null || !mounted) return;
+      if (await verifyRetailerAdmin() != uid) {
+        throw Exception('Admin access required');
+      }
+      final token = await FirebaseAuth.instance.currentUser?.getIdToken(true);
+      if (token == null || FirebaseAuth.instance.currentUser?.uid != uid) {
+        throw Exception('Sign in again');
+      }
+      final response = await http.post(
+        Uri.parse('https://unique-agency-retailer-bridge.zafaralimohd8686.workers.dev/api/shop/login'),
+        headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+        body: jsonEncode({'shopId': shopId, 'mobile': mobile, 'password': password, 'verifiedInPerson': true}),
+      ).timeout(const Duration(seconds: 60));
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
+      final result = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode != 200) {
+        retailerNotify(context, retailerValue(result['error'], 'Retailer login could not be updated.'));
+        return;
+      }
+      if (result['mobile'] != mobile || !['created', 'reset'].contains(result['status'])) {
+        throw Exception('Result not verified');
+      }
+      retailerNotify(context, 'Retailer login ${result['status']}. User ID: $mobile');
+    } catch (_) {
+      if (mounted) {
+        retailerNotify(context, 'Login result could not be verified. Refresh and retry the same shop.');
+      }
+    }
+  }
+
   Future<void> syncRegistrations() async {
     if (!mounted || importingRegistrations || adminUid == null) return;
     setState(() {
@@ -567,11 +611,16 @@ class _RetailerScreenState
                       );
                     }
 
+                    if (value == 'login') {
+                      manageRetailerLogin(doc.id, shopName, mobile);
+                    }
+
                     if (value == 'delete') {
                       deleteRetailer(doc.id, shopName);
                     }
                   },
                   itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'login', child: Text('Create / Reset Retailer Login')),
                     PopupMenuItem(
                       value: 'edit',
                       child: Text('Edit Retailer'),
@@ -1726,4 +1775,56 @@ class _RetailerFormDialogState
       ],
     );
   }
+}
+
+class _RetailerLoginDialog extends StatefulWidget {
+  const _RetailerLoginDialog({required this.shop, required this.mobile});
+  final String shop;
+  final String mobile;
+  @override
+  State<_RetailerLoginDialog> createState() => _RetailerLoginDialogState();
+}
+
+class _RetailerLoginDialogState extends State<_RetailerLoginDialog> {
+  final form = GlobalKey<FormState>();
+  final password = TextEditingController();
+  final confirm = TextEditingController();
+  bool verified = false;
+
+  @override
+  void dispose() {
+    password.dispose();
+    confirm.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Create / Reset Retailer Login'),
+    content: SingleChildScrollView(child: Form(key: form, child: Column(
+      mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(widget.shop, style: const TextStyle(fontWeight: FontWeight.bold)),
+        Text('Registered mobile / User ID: ${widget.mobile}'),
+        const SizedBox(height: 12),
+        TextFormField(controller: password, obscureText: true, autocorrect: false,
+          enableSuggestions: false, decoration: const InputDecoration(labelText: 'New password'),
+          validator: (v) => (v ?? '').length < 8 || (v ?? '').length > 128 ? 'Use 8–128 characters' : null),
+        TextFormField(controller: confirm, obscureText: true, autocorrect: false,
+          enableSuggestions: false, decoration: const InputDecoration(labelText: 'Confirm password'),
+          validator: (v) => v != password.text ? 'Passwords do not match' : null),
+        CheckboxListTile(contentPadding: EdgeInsets.zero, value: verified,
+          onChanged: (v) => setState(() => verified = v == true),
+          title: const Text('I verified the shop owner in person and have their permission to create or reset their login.')),
+      ],
+    ))),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCEL')),
+      FilledButton(onPressed: !verified ? null : () {
+        if (form.currentState!.validate()) {
+          Navigator.pop(context, password.text);
+        }
+      }, child: const Text('SAVE LOGIN')),
+    ],
+  );
 }
